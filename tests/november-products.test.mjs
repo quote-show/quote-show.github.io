@@ -10,7 +10,7 @@ assert.equal(fpg.sources[0].fetched, "2026-11-09");
 assert.equal(fpg.version, "V1.0-1151106");
 assert.equal(fby.sources[0].version, "V1.0-1151106");
 assert.equal(fby.declDefault, 0.0435);
-assert.equal(fby.declLabel, "115年10月");
+assert.equal(fby.declLabel, "115年12月");
 assert.equal(fby.defaultMode, "PS");
 
 function at(product, input, year) {

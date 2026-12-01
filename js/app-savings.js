@@ -1,5 +1,5 @@
 import { preferredSavingsMode, quoteProduct, quoteRpu, quoteWithdraw, savingsModes, sheetIrr } from "./calc.js";
-import { fillVersion, isKeyYear, loadJson, money, percent, resolveAge, watchTables } from "./ui.js";
+import { fillVersion, isKeyYear, loadJson, money, percent, resolveAge, stoppedLabel, watchTables } from "./ui.js";
 
 const catalog = await loadJson("data/products.json");
 fillVersion(catalog);
@@ -48,7 +48,8 @@ function renderQuick() {
   document.querySelector("#qList").innerHTML = found.map((item) => {
     const years = [...new Set(item.bands.map((band) => band.term))].sort((a, b) => a - b).map((term) => termLabel(term, item.payToAge)).join("、");
     const mark = item.annuity ? "年金" : item.survival ? "生存金" : "累積型";
-    return `<button type="button" data-jump="${item.code}"><b>${item.code}</b> ${item.name}<small>${currencyName[item.currency] || item.currency} · ${item.annuity ? "年金" : kindName[item.kind] || item.kind} · ${years} · ${mark}</small></button>`;
+    const stopped = catalog.products.some((product) => product.code === item.code && product.status === "stopped") ? " · 停售" : "";
+    return `<button type="button" data-jump="${item.code}"><b>${item.code}</b> ${item.name}<small>${currencyName[item.currency] || item.currency} · ${item.annuity ? "年金" : kindName[item.kind] || item.kind} · ${years} · ${mark}${stopped}</small></button>`;
   }).join("") || `<p class="tag">沒有符合的商品。</p>`;
 }
 
@@ -80,7 +81,7 @@ function renderSurvival(item, result) {
 const params = new URLSearchParams(location.search);
 const initial = params.get("code") && savings.some((item) => item.code === params.get("code")) ? params.get("code") : savings[0].code;
 const select = document.querySelector("#product");
-select.innerHTML = savings.map((item) => `<option value="${item.code}">${item.name}</option>`).join("");
+select.innerHTML = savings.map((item) => `<option value="${item.code}">${item.name}${item.status === "stopped" ? "（停售）" : ""}</option>`).join("");
 select.value = initial;
 const cache = new Map();
 const partCache = new Map();
@@ -106,7 +107,16 @@ async function fillTerms() {
   if (Object.keys(item.issueAges).includes(previousTerm)) document.querySelector("#term").value = previousTerm;
   document.querySelector("#codeTag").textContent = `〔${item.code}〕`;
   document.querySelector("#pageTitle").textContent = item.name;
-  document.querySelector("#demo").hidden = item.status !== "demo";
+  const demo = document.querySelector("#demo");
+  if (item.status === "stopped") {
+    demo.hidden = false;
+    demo.textContent = stoppedLabel(item);
+  } else if (item.status === "demo") {
+    demo.hidden = false;
+    demo.textContent = "示範資料，非真實費率";
+  } else {
+    demo.hidden = true;
+  }
   const source = item.sources?.[0];
   document.querySelector("#sourceNote").textContent = source ? `${source.note || source.version || ""} · ${source.fetched}` : "";
   document.querySelector("#scenarioBox").hidden = item.kind !== "dividend";

@@ -1,7 +1,7 @@
 import { listRiders, modeName, quoteBundle } from "./bundle.js";
 import { quoteProduct, sumLimits } from "./calc.js";
 import { insuranceAge } from "./engine.js";
-import { fillVersion, loadJson, money, resolveAge, watchTables } from "./ui.js";
+import { fillVersion, loadJson, money, resolveAge, stoppedLabel, watchTables } from "./ui.js";
 
 const catalog = await loadJson("data/products.json");
 fillVersion(catalog);
@@ -70,7 +70,7 @@ function paintOptions() {
   mainSelect.innerHTML = groups.map(([label, test]) => {
     const options = listed.filter((item) => test(byCode[item.code]) && match(item));
     if (!options.length) return "";
-    return `<optgroup label="${label}">${options.map((item) => `<option value="${item.code}">${item.code} ${item.name}</option>`).join("")}</optgroup>`;
+    return `<optgroup label="${label}">${options.map((item) => `<option value="${item.code}">${item.code} ${item.name}${byCode[item.code]?.status === "stopped" ? "（停售）" : ""}</option>`).join("")}</optgroup>`;
   }).join("");
   if ([...mainSelect.options].some((option) => option.value === current)) mainSelect.value = current;
 }
@@ -117,7 +117,7 @@ function configureProduct(resetValue, useSample = false) {
   const demo = document.querySelector("#demo");
   if (product.status === "stopped") {
     demo.hidden = false;
-    demo.textContent = product.stop === "2021-01-01" ? "停售（110/01/01）" : `停售${product.stop ? `（${product.stop}）` : ""}`;
+    demo.textContent = stoppedLabel(product);
   } else if (product.status === "demo") {
     demo.hidden = false;
     demo.textContent = "示範資料，非真實費率";

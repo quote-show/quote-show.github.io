@@ -121,7 +121,7 @@ document.querySelector("#slots").innerHTML = Array.from({ length: slotCount }, (
     <label for="p${index}">第 ${index + 1} 檔 <span class="mark">選取中</span></label>
     <select id="p${index}"></select>
   </div>`).join("");
-const optionHtml = `<option value="">不比較</option>${savings.map((item) => `<option value="${item.code}">${item.code} ${item.name}</option>`).join("")}`;
+const optionHtml = `<option value="">不比較</option>${savings.map((item) => `<option value="${item.code}">${item.code} ${item.name}${item.status === "stopped" ? "（停售）" : ""}</option>`).join("")}`;
 selects().forEach((select, index) => {
   select.innerHTML = optionHtml;
   if (index === 0) select.value = savings[0]?.code || "";
@@ -155,7 +155,7 @@ for (const item of savings) {
   title.textContent = item.code;
   const meta = document.createElement("p");
   meta.textContent = `${currencyName(item.code)} · ${termList(item.code)}`;
-  button.append(title, ` ${item.name}`, meta);
+  button.append(title, ` ${item.name}${item.status === "stopped" ? "（停售）" : ""}`, meta);
   catalogList.append(button);
 }
 const none = document.createElement("p");

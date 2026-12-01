@@ -45,6 +45,14 @@ export function sexName(sex) {
   return Number(sex) === 2 ? "女" : "男";
 }
 
+export function stoppedLabel(item) {
+  if (item?.status !== "stopped") return "";
+  const stop = String(item.stop || "");
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(stop);
+  if (!match) return stop ? `停售（${stop}）` : "停售";
+  return `停售（${Number(match[1]) - 1911}/${match[2]}/${match[3]}）`;
+}
+
 export function isKeyYear(row) {
   return row.t <= 10 || row.t % 5 === 0 || row.age % 10 === 0;
 }
