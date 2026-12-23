@@ -1,14 +1,18 @@
-import { fillVersion, loadJson, watchTables } from "./ui.js";
+import { fillVersion, loadJson } from "./ui.js";
+import { quoteSavings } from "./calc.js";
+import { pfkCell, pfkPremiumFromAmount, pfkSchedule } from "./real-estate.js";
 import {
-  mortgageQuote,
-  pfkAmountFromPremium,
-  pfkCell,
-  pfkPremiumFromAmount,
-  pfkSchedule,
-  portfolioPayout,
-} from "./real-estate.js";
+  borrowingCapacity,
+  milestoneYears,
+  mortgageSchedule,
+  planSchedule,
+  projectUos,
+  uosFeeRate,
+  uosPayout,
+} from "./real-estate-v9.js";
 
-const STORE = "quote-show-estate";
+const STORE = "quote-show-estate-v9";
+const THEME = "quote-show-estate-theme";
 const $ = (id) => document.querySelector(id);
 const num = (id) => {
   const text = String($(id).value).replace(/,/g, "").trim();
@@ -16,8 +20,8 @@ const num = (id) => {
   return Number(text);
 };
 const whole = (value) => (Number.isFinite(value) ? Math.round(value).toLocaleString("zh-Hant") : "—");
-const signed = (value) => `<td class="${Number.isFinite(value) ? (value < 0 ? "up" : "down") : ""}">${whole(value)}</td>`;
 const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
+const signedClass = (value) => (Number.isFinite(value) && value < 0 ? "up" : "");
 
 function showError(id, message) {
   const node = $(id);
@@ -25,515 +29,512 @@ function showError(id, message) {
   node.textContent = message || "";
 }
 
-function grouped(value) {
-  if (!Number.isFinite(value)) return "";
-  const rounded = Math.abs(value - Math.round(value)) < 1e-8 ? Math.round(value) : value;
-  return rounded.toLocaleString("zh-Hant", { maximumFractionDigits: 4 });
-}
-
-function paintGrouped(id, value) {
-  const node = $(id);
-  if (document.activeElement === node) return;
-  node.value = grouped(value);
-}
-
-let fundFile = { funds: [], rates: [], source: "", fxUsdDefault: 32, feeDefault: 0.95, rateListedAt: "" };
-let pfkFile = { meta: { note: "", computed: "", discount_threshold_wan: 20, discount: 0.01 }, grid: {} };
-let fundsReady = false;
-let policyReady = false;
-try {
-  const catalog = await loadJson("/data/products.json");
-  fillVersion(catalog);
-} catch {
-  /* 版號讀不到時，頁面其餘試算仍可用。 */
-}
-try {
-  fundFile = await loadJson("/data/real-estate/funds.json");
-  fundsReady = Array.isArray(fundFile.funds) && fundFile.funds.length > 0;
-} catch {
-  fundsReady = false;
-}
-try {
-  pfkFile = await loadJson("/data/real-estate/pfk.json");
-  policyReady = pfkFile.grid && Object.keys(pfkFile.grid).length > 0;
-} catch {
-  policyReady = false;
-}
-
-const funds = fundFile.funds || [];
-const rates = fundFile.rates || [];
-const fundByCode = new Map(funds.map((fund) => [fund.code, fund]));
-const meta = pfkFile.meta;
-const grid = pfkFile.grid || {};
-const boot = [];
-if (!fundsReady) boot.push("基金淨值與配息載入失敗。組合試算暫停，房貸仍可用配息率計算。請重新整理。");
-if (!policyReady) boot.push("PFK 逐年資料載入失敗。請重新整理後再看解約總額。");
-showError("#bootError", boot.join(""));
-
-const defaultRows = () => [
-  { code: "NGB2", percent: 50 },
-  { code: "ACB22", percent: 30 },
-  { code: "JFP11", percent: 20 },
-];
-let rows = defaultRows();
-let portfolioMonthly = null;
-let portfolioNote = "";
+let funds = [];
+let rates = [];
+let fundByCode = new Map();
+let pfk = { meta: {}, grid: {} };
+let uosTables = null;
+let fpeMeta = null;
+const fpeTables = new Map();
+let sex = 1;
+let product = "FPE";
+let term = 2;
+let scenario = "M";
+let graceUnit = "month";
+let honor = "先生";
+let viewYear = 5;
+let rows = [{ code: "ACE17", percent: 100, nav: 67.74, dividend: 0.8322 }];
+let latest = null;
 let hydrating = false;
 
-function labelOf(code) {
-  const fund = fundByCode.get(code);
-  return fund ? `${fund.code} ${fund.shortName}` : "";
+const defaults = () => ({
+  age: "46", sex: 1, product: "FPE", term: 2, scenario: "M", sumWan: "28.7", fx: "32",
+  loanWan: "850", rate1: "3", rate2: "", rate3: "", loanYears: "30", grace: "0", graceUnit: "month",
+  salary: "80", dti: "60", investWan: "510", uosReturn: "3", buyFx: "32", payoutFx: "32",
+  useYield: false, yieldRate: "14.3", clientName: "客戶", honor: "先生",
+  rows: [{ code: "ACE17", percent: 100, nav: 67.74, dividend: 0.8322 }],
+});
+
+function applyTheme(mode) {
+  const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("#themeToggle").textContent = dark ? "淺色模式" : "深色模式";
 }
 
-function matches(query) {
-  const text = query.trim().toLowerCase();
-  const pool = text
-    ? funds.filter((fund) => `${fund.code} ${fund.shortName} ${fund.name || ""}`.toLowerCase().includes(text))
-    : funds;
-  return pool.slice(0, 12);
-}
-
-function readMortgage(monthlyDividend) {
-  return mortgageQuote({
-    principalWan: num("#loanPrincipal"),
-    annualPercent: num("#loanRate"),
-    years: num("#loanYears"),
-    graceYears: num("#loanGrace"),
-    investWan: num("#investWan"),
-    dividendPercent: num("#dividendRate"),
-    monthsPaid: num("#monthsPaid"),
-    monthlyDividend,
+function setSeg(id, attr, value) {
+  document.querySelectorAll(`#${id} button`).forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset[attr] === String(value) ? "true" : "false");
   });
 }
 
-function renderMortgage() {
-  const usePortfolio = $("#usePortfolio").checked && fundsReady;
-  const quote = readMortgage(usePortfolio ? portfolioMonthly : null);
-  if (quote.error) {
-    showError("#loanError", quote.error);
-    $("#loanNote").textContent = "";
-    $("#loanKpis").innerHTML = "";
-    $("#loanTable").innerHTML = "";
-    return;
-  }
-  showError("#loanError", "");
-  const notes = [...(quote.notes || [])];
-  if (usePortfolio && portfolioNote) notes.push(portfolioNote);
-  $("#loanNote").textContent = notes.join("。");
-  const noGrace = quote.graceYears === 0;
-  const year = Math.max(0, Math.round(quote.monthsPaid / 12));
-  $("#loanKpis").innerHTML = `<div><span>${noGrace ? "每月本利攤還" : "寬限後月付"}</span><b>${whole(quote.payment)}</b></div>
-    <div><span>每月配息（非保證）</span><b>${whole(quote.dividend)}</b></div>
-    <div><span>${noGrace ? "每月缺口" : "寬限後缺口"}</span><b class="${quote.paymentGap < 0 ? "up" : "down"}">${whole(quote.paymentGap)}</b></div>`;
-  $("#loanTable").innerHTML = `<tr><th>項目</th><th>金額（元）</th></tr>
-    <tr><td>寬限期內月付（只付息）</td><td>${noGrace ? "無寬限期" : whole(quote.interestOnly)}</td></tr>
-    <tr><td>${noGrace ? "每月本利攤還" : "寬限期後月本利攤還"}</td><td class="money">${whole(quote.payment)}</td></tr>
-    <tr><td>每月配息（非保證）</td><td class="money">${whole(quote.dividend)}</td></tr>
-    <tr><td>寬限期內缺口</td>${noGrace ? "<td>—</td>" : signed(quote.graceGap)}</tr>
-    <tr><td>${noGrace ? "每月缺口" : "寬限期後缺口"}</td>${signed(quote.paymentGap)}</tr>
-    <tr><td>第 ${year} 年末剩餘本金</td><td class="money">${whole(quote.remaining)}</td></tr>
-    <tr><td>已攤還本金</td><td>${whole(quote.repaid)}</td></tr>
-    <tr><td>剩餘本金占比</td><td>${(quote.remainingRatio * 100).toFixed(1)}%</td></tr>`;
-}
-
-function showMatches(index, query) {
-  const host = document.querySelector(`[data-matches="${index}"]`);
-  if (!host) return;
-  const found = matches(query);
-  host.hidden = false;
-  host.innerHTML = found.length
-    ? found.map((fund) => `<button type="button" data-pick="${esc(fund.code)}" data-row="${index}">${esc(fund.code)} ${esc(fund.shortName)}<small>${esc(fund.currency)}・${esc(fund.frequency || "—")}・淨值 ${fund.nav}</small></button>`).join("")
-    : `<p class="demo">沒有符合的基金。</p>`;
-}
-
-function renderFunds() {
-  if (!rows.length) {
-    $("#fundRows").innerHTML = `<p class="demo">目前沒有基金。請按「新增基金」。</p>`;
-    renderPortfolio();
-    return;
-  }
-  $("#fundRows").innerHTML = rows.map((row, index) => `<div class="fund">
-      <div class="finder">
-        <label>基金 ${index + 1}<input data-search="${index}" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="輸入代碼或名稱" value="${esc(labelOf(row.code))}"></label>
-        <div class="matches" data-matches="${index}" hidden></div>
-      </div>
-      <div class="split">
-        <label>比例（%）<input data-weight="${index}" type="text" inputmode="decimal" value="${row.percent}"></label>
-        <button type="button" class="ghost" data-remove="${index}">刪除</button>
-      </div>
-    </div>`).join("");
-  $("#fundAdd").disabled = rows.length >= 10;
-  renderPortfolio();
-}
-
-function renderPortfolio() {
-  const result = portfolioPayout({
-    amountTwd: num("#fundAmount"),
-    usdRate: num("#usdRate"),
-    fee: num("#fundFee"),
-    rows,
-    funds: fundByCode,
-    rates,
-  });
-  if (result.error) {
-    portfolioMonthly = null;
-    portfolioNote = "";
-    showError("#fundError", result.error);
-    $("#fundTable").innerHTML = "";
-    $("#fundWeight").textContent = "";
-    $("#portfolioNote").textContent = "";
-    renderMortgage();
-    remember();
-    return;
-  }
-  showError("#fundError", "");
-  portfolioMonthly = result.monthly;
-  portfolioNote = result.notes.join("。");
-  const body = result.lines.map((line) => {
-    if (!line.fund) return `<tr><td colspan="5">${esc(line.missing || "請選擇基金")}</td></tr>`;
-    const label = `${esc(line.fund.code)} ${esc(line.fund.shortName)}${line.fund.periods !== 12 ? `<small>（${esc(line.fund.frequency || "非月配")}・月平均）</small>` : ""}`;
-    if (line.missing) return `<tr><td>${label}</td><td colspan="4">${esc(line.missing)}</td></tr>`;
-    return `<tr><td>${label}</td><td>${whole(line.allocation)}</td><td>${line.fund.nav}</td><td>${line.units.toLocaleString("zh-Hant", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td class="money">${whole(line.monthly)}</td></tr>`;
-  }).join("");
-  const balanced = Math.abs(result.weight - 100) < 1e-6;
-  $("#fundTable").innerHTML = `<tr><th>基金</th><th>分配（台幣）</th><th>淨值</th><th>單位數</th><th>每月配息（台幣）</th></tr>${body}
-    <tr class="hl"><td>每月配息合計</td><td>${whole(num("#fundAmount") * result.weight / 100)}</td><td></td><td></td><td class="money"><b>${whole(result.monthly)}</b></td></tr>
-    <tr><td>組合年化配息率（含係數，非保證）</td><td colspan="4">${result.yieldPercent == null || !Number.isFinite(result.yieldPercent) ? "—" : `${result.yieldPercent.toFixed(2)}%`}</td></tr>`;
-  $("#fundWeight").textContent = balanced ? "比例合計 100%" : `比例合計 ${(+result.weight.toFixed(2)).toLocaleString("zh-Hant")}%，尚未等於 100%`;
-  $("#fundWeight").className = balanced ? "down" : "up";
-  $("#portfolioNote").textContent = `目前組合每月配息合計 ${whole(result.monthly)} 元（非保證）。${portfolioNote}`;
-  renderMortgage();
-  remember();
-}
-
-function readLoanCompare() {
+function readState() {
   return {
-    principal: num("#policyLoan") * 10000,
-    annualPercent: num("#policyRate"),
-    years: num("#policyYears"),
-    graceYears: num("#policyGrace"),
+    age: $("#age").value, sex, product, term, scenario, sumWan: $("#sumWan").value, fx: $("#fx").value,
+    loanWan: $("#loanWan").value, rate1: $("#rate1").value, rate2: $("#rate2").value, rate3: $("#rate3").value,
+    loanYears: $("#loanYears").value, grace: $("#grace").value, graceUnit,
+    salary: $("#salary").value, dti: $("#dti").value, investWan: $("#investWan").value, uosReturn: $("#uosReturn").value,
+    buyFx: $("#buyFx").value, payoutFx: $("#payoutFx").value, useYield: $("#useYield").checked, yieldRate: $("#yieldRate").value,
+    clientName: $("#clientName").value, honor, rows,
   };
-}
-
-function renderPolicy() {
-  const info = $("#policyInfo");
-  const hit = $("#policyHit");
-  if (!policyReady) {
-    $("#policyTable").innerHTML = "";
-    $("#policyChart").innerHTML = "";
-    info.textContent = "PFK 逐年資料還沒載入，無法換算。";
-    hit.hidden = true;
-    return;
-  }
-  const cell = pfkCell(grid, $("#policySex").value, $("#policyPay").value, num("#policyAge"));
-  if (!cell) {
-    $("#policyTable").innerHTML = "";
-    $("#policyChart").innerHTML = "";
-    info.innerHTML = `<span class="up">此年齡或繳費年期不在這份試算範圍（2 年期約 0–78 歲、躉繳 0–80 歲）。</span>`;
-    hit.hidden = true;
-    return;
-  }
-  const mode = $("#policyMode").value;
-  let amount = num("#policyAmount");
-  let premium = num("#policyPremium");
-  if (mode === "prem") {
-    if (Number.isFinite(premium) && premium >= 0) {
-      amount = pfkAmountFromPremium(cell, premium, meta);
-      if (Number.isFinite(amount) && document.activeElement !== $("#policyAmount")) $("#policyAmount").value = String(amount);
-    }
-  } else if (Number.isFinite(amount) && amount > 0) {
-    premium = pfkPremiumFromAmount(cell, amount, meta);
-    paintGrouped("#policyPremium", premium);
-  }
-  const schedule = pfkSchedule({
-    cell,
-    scenario: $("#policyScenario").value,
-    amountWan: amount,
-    fx: num("#policyFx"),
-    unit: $("#policyUnit").value,
-    premiumUsd: premium,
-    payYears: num("#policyPay"),
-    age: num("#policyAge"),
-    loan: readLoanCompare(),
-  });
-  if (schedule.error) {
-    $("#policyTable").innerHTML = "";
-    $("#policyChart").innerHTML = "";
-    info.textContent = schedule.error;
-    hit.hidden = true;
-    remember();
-    return;
-  }
-  const fx = num("#policyFx");
-  const unitName = $("#policyUnit").value === "USD" ? "美元" : "台幣";
-  const limits = [
-    amount > cell.mx ? `保額超過此年齡上限 ${cell.mx} 萬美元。` : "",
-    amount < 2 ? "保額低於下限 2 萬美元。" : "",
-  ].filter(Boolean).join("");
-  info.innerHTML = `單位：${unitName}（匯率 ${fx}）。保額 ${amount} 萬美元；每期保費 ${whole(premium)} 美元，約 ${whole(premium * fx)} 台幣，繳 ${$("#policyPay").value} 期。${limits ? `<span class="up">${esc(limits)}</span>` : ""}房貸以台幣估算，選美元時剩餘房貸除以匯率。紅利與解約總額為試算，不是保證。`;
-  hit.hidden = false;
-  hit.textContent = schedule.crossover
-    ? `第 ${schedule.crossover} 年末起，這個情境的解約總額試算大於或等於剩餘房貸。預估值，不是保證。`
-    : "表列年度內，解約總額試算還沒有達到剩餘房貸。";
-  $("#policyTable").innerHTML = `<tr><th>年</th><th>年齡</th><th>累計保費</th><th>解約總額</th><th>身故總額</th><th>剩餘房貸</th><th>差額</th></tr>${schedule.rows.map((row) => `<tr class="${row.year === schedule.crossover ? "hl" : ""}"><td>${row.year}</td><td>${row.age}</td><td>${whole(row.paid)}</td><td class="money">${whole(row.cash)}</td><td>${whole(row.cover)}</td><td class="money">${whole(row.balance)}</td><td class="${row.gap < 0 ? "up" : "down"}">${whole(row.gap)}</td></tr>`).join("")}`;
-  $("#policyChart").innerHTML = chartSvg(schedule.rows, schedule.crossover, unitName);
-  remember();
-}
-
-function chartSvg(points, crossover, unitName) {
-  const finitePoints = points.filter((row) => [row.cash, row.balance].every(Number.isFinite));
-  if (finitePoints.length < 2) return "";
-  const width = 640;
-  const height = 260;
-  const pad = { left: 54, right: 12, top: 18, bottom: 32 };
-  const max = Math.max(...finitePoints.flatMap((row) => [row.cash, row.balance]), 1);
-  const x = (index) => pad.left + index / (finitePoints.length - 1) * (width - pad.left - pad.right);
-  const y = (value) => pad.top + (1 - value / max) * (height - pad.top - pad.bottom);
-  const path = (key) => finitePoints.map((row, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(row[key]).toFixed(1)}`).join("");
-  const ticks = [0, 0.5, 1].map((part) => {
-    const value = max * part;
-    const yy = y(value);
-    const label = value >= 10000 ? `${Math.round(value / 10000).toLocaleString("zh-Hant")}萬` : whole(value);
-    return `<text x="${pad.left - 6}" y="${yy + 4}" text-anchor="end">${label}</text><line x1="${pad.left}" y1="${yy}" x2="${width - pad.right}" y2="${yy}" />`;
-  }).join("");
-  const hit = crossover ? finitePoints.find((row) => row.year === crossover) : null;
-  const marker = hit
-    ? `<line class="hit" x1="${x(hit.year - 1)}" y1="${pad.top}" x2="${x(hit.year - 1)}" y2="${height - pad.bottom}" /><text class="hit" x="${Math.min(x(hit.year - 1), width - 70)}" y="${pad.top + 12}">第${hit.year}年</text>`
-    : "";
-  const labels = [1, 10, 20, 30, finitePoints.length].filter((year, index, list) => year <= finitePoints.length && list.indexOf(year) === index)
-    .map((year) => `<text x="${x(year - 1)}" y="${height - 8}" text-anchor="middle">${year}</text>`).join("");
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="解約總額與剩餘房貸">
-    ${ticks}${marker}
-    <path class="cash" d="${path("cash")}" />
-    <path class="loan" d="${path("balance")}" />
-    ${labels}
-    <text class="legend" x="${pad.left}" y="14">解約總額</text>
-    <text class="legend" x="${pad.left + 72}" y="14">剩餘房貸</text>
-    <text class="legend" x="${width - pad.right}" y="14" text-anchor="end">${esc(unitName)}</text>
-  </svg>`;
-}
-
-function renderManual() {
-  const pairs = [
-    [15, num("#cash15"), num("#loan15")],
-    [16, num("#cash16"), num("#loan16")],
-  ];
-  $("#manualTable").innerHTML = `<tr><th>時點</th><th>保價金</th><th>剩餘房貸</th><th>差額</th><th>狀態</th></tr>${pairs.map(([year, cash, loan]) => {
-    if (![cash, loan].every(Number.isFinite)) {
-      return `<tr><td>第 ${year} 年末</td><td colspan="4">請輸入 0 以上的金額</td></tr>`;
-    }
-    if (cash < 0 || loan < 0) {
-      return `<tr><td>第 ${year} 年末</td><td colspan="4">金額不可為負</td></tr>`;
-    }
-    const gap = cash - loan;
-    const ok = cash >= loan;
-    return `<tr class="${ok ? "hl" : ""}"><td>第 ${year} 年末</td><td class="money">${whole(cash)}</td><td class="money">${whole(loan)}</td>${signed(gap)}<td>${ok ? "保價金試算已達剩餘房貸" : "保價金試算尚未達到"}</td></tr>`;
-  }).join("")}`;
-  remember();
-}
-
-function fieldBag(ids) {
-  return Object.fromEntries(ids.map((id) => [id, $(id).value]));
 }
 
 function remember() {
   if (hydrating) return;
-  try {
-    localStorage.setItem(STORE, JSON.stringify({
-      rows,
-      usePortfolio: $("#usePortfolio").checked,
-      fields: fieldBag(["#loanPrincipal", "#loanRate", "#loanYears", "#loanGrace", "#investWan", "#dividendRate", "#monthsPaid", "#fundAmount", "#usdRate", "#fundFee", "#policyAge", "#policySex", "#policyPay", "#policyMode", "#policyAmount", "#policyPremium", "#policyScenario", "#policyFx", "#policyUnit", "#policyLoan", "#policyRate", "#policyYears", "#policyGrace", "#cash15", "#cash16", "#loan15", "#loan16"]),
-    }));
-  } catch {
-    /* 瀏覽器不讓寫入時，這次輸入只留在畫面上。 */
-  }
+  localStorage.setItem(STORE, JSON.stringify(readState()));
 }
 
-function applyFields(fields) {
-  for (const [id, value] of Object.entries(fields || {})) {
-    if ($(id)) $(id).value = value;
-  }
-}
-
-const talkPreset = {
-  "#policyAge": "60",
-  "#policySex": "F",
-  "#policyPay": "2",
-  "#policyMode": "prem",
-  "#policyFx": "32",
-  "#policyPremium": grouped(Math.round(2063949 / 32)),
-  "#policyLoan": grouped(1000),
-  "#policyRate": "2.6",
-  "#policyYears": "30",
-  "#policyGrace": "0",
-  "#policyScenario": "M",
-  "#policyUnit": "TWD",
-};
-
-function applyPreset(preset) {
-  applyFields(preset);
-  renderPolicy();
-}
-
-function resetAll() {
+function restore() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE) || "null"); } catch { saved = null; }
+  const state = saved && typeof saved === "object" ? { ...defaults(), ...saved } : defaults();
   hydrating = true;
-  try { localStorage.removeItem(STORE); } catch { /* 清不掉也不影響畫面重設。 */ }
-  applyFields({
-    "#loanPrincipal": "800",
-    "#loanRate": "2.6",
-    "#loanYears": "30",
-    "#loanGrace": "3",
-    "#investWan": "300",
-    "#dividendRate": "10.68",
-    "#monthsPaid": "180",
-    "#fundAmount": grouped(6000000),
-    "#usdRate": String(fundFile.fxUsdDefault || 32),
-    "#fundFee": String(fundFile.feeDefault || 0.95),
-    "#cash15": grouped(5762435),
-    "#cash16": grouped(5960959),
-    "#loan15": grouped(5961811),
-    "#loan16": grouped(5632505),
-    ...talkPreset,
-  });
-  $("#usePortfolio").checked = false;
-  rows = defaultRows();
+  for (const id of ["age", "sumWan", "fx", "loanWan", "rate1", "rate2", "rate3", "loanYears", "grace", "salary", "dti", "investWan", "uosReturn", "buyFx", "payoutFx", "yieldRate", "clientName"]) {
+    if (state[id] != null) $(`#${id}`).value = state[id];
+  }
+  $("#useYield").checked = Boolean(state.useYield);
+  sex = Number(state.sex) === 2 ? 2 : 1;
+  product = state.product === "PFK" ? "PFK" : "FPE";
+  term = Number(state.term) === 1 ? 1 : 2;
+  scenario = ["M", "L", "G"].includes(state.scenario) ? state.scenario : "M";
+  graceUnit = state.graceUnit === "year" ? "year" : "month";
+  honor = state.honor === "小姐" ? "小姐" : "先生";
+  rows = Array.isArray(state.rows) && state.rows.length ? state.rows : defaults().rows;
+  setSeg("sexSeg", "sex", sex);
+  setSeg("productSeg", "product", product);
+  setSeg("termSeg", "term", term);
+  setSeg("scenarioSeg", "scenario", scenario);
+  setSeg("graceSeg", "grace", graceUnit);
+  setSeg("honorSeg", "honor", honor);
   hydrating = false;
-  renderFunds();
-  renderManual();
-  renderPolicy();
 }
 
-$("#policyPresetTalk").addEventListener("click", () => applyPreset(talkPreset));
-$("#policyPresetSheet").addEventListener("click", () => applyPreset({
-  "#policyAge": "28",
-  "#policySex": "M",
-  "#policyPay": "1",
-  "#policyMode": "amt",
-  "#policyAmount": "28.9",
-  "#policyLoan": grouped(800),
-  "#policyRate": "2.6",
-  "#policyYears": "30",
-  "#policyGrace": "3",
-  "#policyScenario": "M",
-  "#policyUnit": "TWD",
-  "#policyFx": "32",
-}));
-$("#resetAll").addEventListener("click", resetAll);
+async function fpeProduct() {
+  if (!fpeMeta) fpeMeta = await loadJson("/data/savings/FPE.json");
+  if (!fpeTables.has(term)) fpeTables.set(term, await loadJson(`/data/savings/FPE/${term}.json`));
+  return { ...fpeMeta, tables: fpeTables.get(term) };
+}
 
-$("#fundRows").addEventListener("input", (event) => {
-  const search = event.target.closest("[data-search]");
-  if (search) {
-    showMatches(Number(search.dataset.search), search.value);
+function fundOf(row) {
+  const fund = fundByCode.get(row.code);
+  if (!fund) return null;
+  return {
+    ...fund,
+    nav: Number(row.nav) > 0 ? Number(row.nav) : fund.nav,
+    dividend: row.dividend === "" || row.dividend == null ? fund.dividend : Number(row.dividend),
+  };
+}
+
+function renderFundRows() {
+  $("#fundRows").innerHTML = rows.map((row, index) => {
+    const fund = fundOf(row);
+    return `<div class="fund">
+      <div class="finder">
+        <label>基金 ${index + 1}<input data-search="${index}" type="search" autocomplete="off" placeholder="輸入代碼或名稱" value="${esc(fund ? `${fund.code} ${fund.shortName}` : row.code || "")}"></label>
+        <div class="matches" data-matches="${index}" hidden></div>
+      </div>
+      <div class="two">
+        <label>比例（%）<input data-weight="${index}" type="text" inputmode="decimal" value="${esc(row.percent)}"></label>
+        <label>淨值<input data-nav="${index}" type="text" inputmode="decimal" value="${esc(row.nav ?? fund?.nav ?? "")}"></label>
+        <label>每單位配息<input data-div="${index}" type="text" inputmode="decimal" value="${esc(row.dividend ?? fund?.dividend ?? "")}"></label>
+        <button type="button" class="ghost" data-remove="${index}">刪除</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function matches(query) {
+  const text = query.trim().toLowerCase();
+  const pool = text ? funds.filter((fund) => `${fund.code} ${fund.shortName} ${fund.name || ""}`.toLowerCase().includes(text)) : funds;
+  return pool.slice(0, 12);
+}
+
+async function policyRows() {
+  const age = num("#age");
+  const sum = num("#sumWan");
+  const fx = num("#fx");
+  if (product === "FPE") {
+    const item = await fpeProduct();
+    const scenarioNo = scenario === "L" ? 1 : scenario === "G" ? 3 : 2;
+    const quote = quoteSavings(item, {
+      age, sex, term, sum, scenario: scenarioNo, mode: "PUA",
+      method1: "金融機構轉帳", method2: "金融機構轉帳",
+    });
+    return {
+      premium: quote.renewal || quote.first || quote.payable,
+      rows: quote.rows.slice(0, 40).map((row) => ({ year: row.t, age: row.age, cash: row.X, death: row.W })),
+      fx,
+    };
+  }
+  const cell = pfkCell(pfk.grid, sex === 1 ? "M" : "F", term, age);
+  if (!cell) throw new Error("PFK 沒有這個年齡或繳費年期的資料");
+  const premium = pfkPremiumFromAmount(cell, sum, pfk.meta);
+  const schedule = pfkSchedule({
+    cell, scenario, amountWan: sum, fx: 1, unit: "USD", premiumUsd: premium, payYears: term, age,
+    loan: { principal: 1, annualPercent: 0, years: 1, graceYears: 0 },
+  });
+  if (schedule.error) throw new Error(schedule.error);
+  return {
+    premium,
+    rows: schedule.rows.slice(0, 40).map((row) => ({ year: row.year, age: row.age, cash: row.cash, death: row.cover })),
+    fx,
+  };
+}
+
+function chartSvg(rows, crossover) {
+  const width = 640;
+  const height = 240;
+  const pad = 36;
+  const maxLoan = Math.max(...rows.map((row) => Math.max(row.loanBalance, row.cash)), 1);
+  const maxUse = Math.max(...rows.map((row) => Math.abs(row.usable)), 1);
+  const x = (year) => pad + (year - 1) / 39 * (width - pad * 2);
+  const yLeft = (value) => height - pad - value / maxLoan * (height - pad * 2);
+  const yRight = (value) => height - pad - value / maxUse * (height - pad * 2);
+  const line = (key, scale) => rows.map((row, index) => `${index ? "L" : "M"}${x(row.year).toFixed(1)},${scale(row[key]).toFixed(1)}`).join(" ");
+  const mark = crossover ? `<line x1="${x(crossover)}" x2="${x(crossover)}" y1="${pad}" y2="${height - pad}" /><text class="hit" x="${x(crossover) + 4}" y="${pad + 12}">交叉 ${crossover}</text>` : "";
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="房貸餘額、保單現價與每年可運用配息">
+    <path class="loan" d="${line("loanBalance", yLeft)}"></path>
+    <path class="cash" d="${line("cash", yLeft)}"></path>
+    <path class="use" d="${line("usable", yRight)}"></path>
+    ${mark}
+    <text x="${pad}" y="16">左軸：房貸餘額與保單現價</text>
+    <text x="${width - pad}" y="16" text-anchor="end">右軸：每年可運用配息</text>
+  </svg>`;
+}
+
+function paintYear(plan) {
+  const row = plan.rows[viewYear - 1] || plan.rows[0];
+  if (!row) return;
+  $("#yearSlider").value = String(row.year);
+  $("#yearLabel").textContent = `第 ${row.year} 年`;
+  const progress = row.loanBalance > 0 ? Math.min(100, row.cash / row.loanBalance * 100) : 100;
+  $("#heroCards").innerHTML = `
+    <article><span>現價清償進度</span><b>${progress.toFixed(1)}%</b><small class="${signedClass(row.gap)}">現價－房貸 ${whole(row.gap)}</small></article>
+    <article><span>每月可運用配息</span><b>${whole(row.usable / 12)}</b><small>年配息 ${whole(latest.payout.annual)}</small></article>
+    <article><span>合計身故餘額</span><b class="${signedClass(row.deathBalance)}">${whole(row.deathBalance)}</b><small>合計身故金 ${whole(row.totalDeath)}</small></article>`;
+  $("#detailKpis").innerHTML = `
+    <div><span>房貸餘額</span><b>${whole(row.loanBalance)}</b></div>
+    <div><span>分紅保單現價</span><b>${whole(row.cash)}</b></div>
+    <div><span>可領回金額</span><b>${whole(row.reclaim)}</b></div>
+    <div><span>分紅身故金</span><b>${whole(row.policyDeath)}</b></div>
+    <div><span>真鑫富身故金</span><b>${whole(row.uosDeath)}</b></div>
+    <div><span>真鑫富帳戶價值</span><b>${whole(row.uosAccount)}</b></div>
+    <div><span>每年可運用配息</span><b>${whole(row.usable)}</b></div>
+    <div><span>當年房貸還款</span><b>${whole(row.yearPayments)}</b></div>`;
+}
+
+function paintTables(plan) {
+  const head = `<tr><th>年</th><th>房貸餘額</th><th>保單現價</th><th>現價－房貸</th><th>合計身故金</th><th>身故餘額</th><th>可領回</th><th>可運用配息</th></tr>`;
+  const body = plan.rows.map((row) => `<tr class="${row.year === plan.crossover ? "hl" : ""}"><td>${row.year}</td><td>${whole(row.loanBalance)}</td><td>${whole(row.cash)}</td><td class="${signedClass(row.gap)}">${whole(row.gap)}</td><td>${whole(row.totalDeath)}</td><td class="${signedClass(row.deathBalance)}">${whole(row.deathBalance)}</td><td>${whole(row.reclaim)}</td><td>${whole(row.usable)}</td></tr>`).join("");
+  $("#yearTable").innerHTML = head + body;
+  $("#yearCards").innerHTML = plan.rows.map((row) => `<article class="${row.year === plan.crossover ? "hl" : ""}"><b>第 ${row.year} 年</b><span>房貸餘額 ${whole(row.loanBalance)}</span><span>保單現價 ${whole(row.cash)}</span><span class="${signedClass(row.gap)}">現價－房貸 ${whole(row.gap)}</span><span class="${signedClass(row.deathBalance)}">身故餘額 ${whole(row.deathBalance)}</span><span>可領回 ${whole(row.reclaim)}</span><span>可運用配息 ${whole(row.usable)}</span></article>`).join("");
+  const miles = milestoneYears(plan.crossover, 30);
+  $("#mileTable").innerHTML = `<tr><th>年</th><th>房貸餘額</th><th>現價</th><th>現價－房貸</th><th>身故餘額</th><th>可運用配息</th></tr>` + miles.map((year) => {
+    const row = plan.rows[year - 1];
+    return `<tr class="${year === plan.crossover ? "hl" : ""}"><td>${year}${year === plan.crossover ? " 交叉" : ""}</td><td>${whole(row.loanBalance)}</td><td>${whole(row.cash)}</td><td class="${signedClass(row.gap)}">${whole(row.gap)}</td><td class="${signedClass(row.deathBalance)}">${whole(row.deathBalance)}</td><td>${whole(row.usable)}</td></tr>`;
+  }).join("");
+  $("#refTable").innerHTML = `<tr><th>年</th><th>真鑫富帳戶</th><th>真鑫富身故</th><th>分紅身故</th></tr>` + [1, 5, 10, 17, 20, 30, 40].map((year) => {
+    const row = plan.rows[year - 1];
+    return `<tr><td>${year}</td><td>${whole(row.uosAccount)}</td><td>${whole(row.uosDeath)}</td><td>${whole(row.policyDeath)}</td></tr>`;
+  }).join("");
+}
+
+async function render() {
+  remember();
+  const premium = num("#investWan") * 10000;
+  const graceRaw = num("#grace");
+  const graceMonths = graceUnit === "year" ? graceRaw * 12 : graceRaw;
+  const mortgage = mortgageSchedule({
+    principal: num("#loanWan") * 10000,
+    years: num("#loanYears"),
+    graceMonths,
+    rate1: num("#rate1"),
+    rate2: $("#rate2").value.trim() === "" ? "" : num("#rate2"),
+    rate3: $("#rate3").value.trim() === "" ? "" : num("#rate3"),
+  });
+  if (mortgage.error) {
+    showError("#planError", mortgage.error);
     return;
   }
-  const field = event.target.closest("[data-weight]");
-  if (!field) return;
-  const raw = String(field.value).replace(/,/g, "").trim();
-  rows[Number(field.dataset.weight)].percent = raw === "" ? NaN : Number(raw);
-  renderPortfolio();
-});
-$("#fundRows").addEventListener("focusin", (event) => {
-  const search = event.target.closest("[data-search]");
-  if (!search) return;
-  const index = Number(search.dataset.search);
-  search.value = rows[index].code || "";
-  search.select();
-  showMatches(index, search.value);
-});
-$("#fundRows").addEventListener("focusout", (event) => {
-  const search = event.target.closest("[data-search]");
-  if (!search) return;
-  const index = Number(search.dataset.search);
-  setTimeout(() => {
-    const typed = search.value.trim().toUpperCase();
-    if (fundByCode.has(typed)) rows[index].code = typed;
-    if (document.activeElement === search) return;
-    search.value = labelOf(rows[index].code);
-    const list = document.querySelector(`[data-matches="${index}"]`);
-    if (list) list.hidden = true;
-    renderPortfolio();
-  }, 180);
-});
-$("#fundRows").addEventListener("click", (event) => {
-  const pick = event.target.closest("[data-pick]");
-  if (pick) {
-    const index = Number(pick.dataset.row);
-    rows[index].code = pick.dataset.pick;
-    const search = document.querySelector(`[data-search="${index}"]`);
-    if (search) search.value = labelOf(rows[index].code);
-    pick.closest(".matches").hidden = true;
-    renderPortfolio();
+  let payout;
+  if ($("#useYield").checked) {
+    const monthly = premium * num("#yieldRate") / 100 / 12;
+    payout = { fee: uosFeeRate(premium), monthly, annual: monthly * 12, lines: [], weight: 100 };
+  } else {
+    payout = uosPayout({
+      premium,
+      buyFx: num("#buyFx"),
+      payoutFx: num("#payoutFx"),
+      funds: rows.map((row) => {
+        const fund = fundOf(row);
+        return fund ? { ...row, nav: fund.nav, dividend: fund.dividend, periods: fund.periods, currency: fund.currency } : { ...row, missing: true };
+      }),
+    });
+  }
+  if (payout.error) {
+    showError("#planError", payout.error);
     return;
   }
-  const button = event.target.closest("[data-remove]");
-  if (!button) return;
-  rows.splice(Number(button.dataset.remove), 1);
-  renderFunds();
-});
-$("#fundAdd").addEventListener("click", () => {
-  if (rows.length >= 10) return;
-  rows.push({ code: "", percent: 0 });
-  renderFunds();
-});
-$("#fundEven").addEventListener("click", () => {
-  if (!rows.length) return;
-  const count = rows.length;
-  const base = Math.floor(1000 / count) / 10;
-  rows.forEach((row, index) => {
-    row.percent = index === count - 1 ? +(100 - base * (count - 1)).toFixed(1) : base;
+  const uos = projectUos({
+    premium, age: num("#age"), sex, assumedReturn: num("#uosReturn") / 100, tables: uosTables,
   });
-  renderFunds();
-});
+  if (uos.error) {
+    showError("#planError", uos.error);
+    return;
+  }
+  let policy;
+  try { policy = await policyRows(); } catch (error) {
+    showError("#planError", error.message || "分紅保單無法試算");
+    return;
+  }
+  showError("#planError", "");
+  const plan = planSchedule({
+    mortgage,
+    policyRows: policy.rows,
+    uosRows: uos.rows,
+    annualDividend: payout.annual,
+    fx: num("#fx"),
+  });
+  const capacity = borrowingCapacity({ salaryWan: num("#salary"), dti: num("#dti") / 100, annualPercent: num("#rate1"), years: num("#loanYears") });
+  latest = { mortgage, payout, uos, policy, plan, premium, capacity };
+  if (!plan.crossover && viewYear === 5) viewYear = 5;
+  if (plan.crossover && $("#yearSlider").dataset.ready !== "1") {
+    viewYear = plan.crossover;
+    $("#yearSlider").dataset.ready = "1";
+  }
+  viewYear = Math.min(40, Math.max(1, viewYear));
+  const feeText = payout.fee == null ? "—" : `${(payout.fee * 100).toFixed(0)}%`;
+  $("#planNote").textContent = `月付 ${whole(mortgage.firstPayment)} 元，總利息 ${whole(mortgage.totalInterest)} 元。可貸初估 ${capacity == null ? "—" : whole(capacity / 10000)} 萬。真鑫富費用率 ${feeText}，基本保額 ${whole(uos.face)} 元。月配息 ${whole(payout.monthly)} 元，扣房貸後 ${whole(payout.monthly - mortgage.firstPayment)} 元。分紅保費每期 ${whole(policy.premium)} 美元。配息、紅利與報酬都不是保證。`;
+  $("#crossNote").textContent = plan.crossover
+    ? `第 ${plan.crossover} 年起，分紅保單現價試算高於房貸餘額。交叉年及之前，每年可運用配息已扣除當年房貸。`
+    : "表列 40 年內，分紅保單現價試算還沒有高於房貸餘額。";
+  $("#fundTable").innerHTML = `<tr><th>基金</th><th>單位數</th><th>每月配息</th></tr>${(payout.lines || []).map((line) => `<tr><td>${esc(line.code || "")}</td><td>${line.units ? line.units.toFixed(2) : "—"}</td><td>${whole(line.monthly)}</td></tr>`).join("")}<tr class="hl"><td>合計</td><td></td><td>${whole(payout.monthly)}</td></tr>`;
+  $("#fundWeight").textContent = Math.abs((payout.weight || 0) - 100) < 1e-6 ? "比例合計 100%" : `比例合計 ${payout.weight || 0}%`;
+  paintYear(plan);
+  paintTables(plan);
+  $("#planChart").innerHTML = chartSvg(plan.rows, plan.crossover);
+  const y1 = plan.rows[0];
+  const cross = plan.crossover ? plan.rows[plan.crossover - 1] : null;
+  $("#compareCards").innerHTML = `
+    <article class="story"><h3>規劃前</h3><p>貸款 ${whole(num("#loanWan"))} 萬，每月房貸 ${whole(mortgage.firstPayment)} 元由自己支付。沒有這張分紅保單的現價可對照剩餘本金。</p></article>
+    <article class="plan"><h3>規劃後（舉例）</h3><p>月配息試算 ${whole(payout.monthly)} 元，扣房貸後 ${whole(payout.monthly - mortgage.firstPayment)} 元。第 1 年現價減房貸 ${whole(y1.gap)} 元。${cross ? `第 ${plan.crossover} 年現價減房貸 ${whole(cross.gap)} 元，身故餘額 ${whole(cross.deathBalance)} 元。` : ""}配息與紅利不保證。</p></article>`;
+  $("#refNote").textContent = `基金清單 ${funds.length} 檔。淨值與配息是快照，可在上方改。`;
+}
 
-for (const id of ["#loanPrincipal", "#loanRate", "#loanYears", "#loanGrace", "#investWan", "#dividendRate", "#monthsPaid"]) {
-  $(id).addEventListener("input", () => { renderMortgage(); remember(); });
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
-$("#usePortfolio").addEventListener("change", () => { renderMortgage(); remember(); });
-for (const id of ["#fundAmount", "#usdRate", "#fundFee"]) $(id).addEventListener("input", renderPortfolio);
-for (const id of ["#policyAge", "#policySex", "#policyPay", "#policyMode", "#policyScenario", "#policyUnit"]) {
-  $(id).addEventListener("change", renderPolicy);
-  $(id).addEventListener("input", renderPolicy);
+
+function drawClientCard() {
+  if (!latest) return;
+  const canvas = $("#cardCanvas");
+  const ctx = canvas.getContext("2d");
+  const W = 1080;
+  const H = 1350;
+  canvas.width = W;
+  canvas.height = H;
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#fbf6ee");
+  bg.addColorStop(1, "#f3e6d2");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#1d3354";
+  ctx.font = "700 42px 'Noto Sans TC', sans-serif";
+  const name = ($("#clientName").value || "客戶").trim();
+  ctx.fillText(name, 64, 110);
+  ctx.font = "500 28px 'Noto Sans TC', sans-serif";
+  ctx.fillStyle = "#8a6232";
+  ctx.fillText(honor, 64 + ctx.measureText(name).width + 120, 110);
+  ctx.fillStyle = "#1d3354";
+  ctx.font = "700 36px 'Noto Sans TC', sans-serif";
+  ctx.fillText("房產活化規劃摘要", 64, 170);
+  const cross = latest.plan.crossover;
+  const row = cross ? latest.plan.rows[cross - 1] : latest.plan.rows[4];
+  const lines = [
+    `條件：${$("#age").value} 歲${sex === 1 ? "男" : "女"}，貸款 ${$("#loanWan").value} 萬，利率 ${$("#rate1").value}%`,
+    `${product} 保額 ${$("#sumWan").value} 萬美元，真鑫富 ${$("#investWan").value} 萬`,
+    `交叉年：${cross ? `第 ${cross} 年` : "40 年內未交叉"}`,
+    `每月可運用配息：${whole((latest.payout.monthly || 0) - latest.mortgage.firstPayment)} 元`,
+    `該年合計身故餘額：${whole(row.deathBalance)} 元`,
+  ];
+  ctx.font = "500 26px 'Noto Sans TC', sans-serif";
+  lines.forEach((line, index) => ctx.fillText(line, 64, 230 + index * 42));
+  ctx.fillStyle = "#5a5147";
+  ctx.font = "500 22px 'Noto Sans TC', sans-serif";
+  ctx.fillText("米色：房貸餘額　　深藍：分紅保單現價", 64, 470);
+  const years = [1, 5, 10, 15, 20, 30];
+  const baseY = 900;
+  const max = Math.max(...years.map((year) => Math.max(latest.plan.rows[year - 1].cash, latest.plan.rows[year - 1].loanBalance)), 1);
+  years.forEach((year, index) => {
+    const item = latest.plan.rows[year - 1];
+    const x = 90 + index * 160;
+    const loanH = item.loanBalance / max * 280;
+    const cashH = item.cash / max * 280;
+    ctx.fillStyle = "#c4b49a";
+    ctx.fillRect(x, baseY - loanH, 46, loanH);
+    ctx.fillStyle = "#1d3354";
+    ctx.fillRect(x + 52, baseY - cashH, 46, cashH);
+    ctx.fillStyle = "#5a5147";
+    ctx.font = "500 22px 'Noto Sans TC', sans-serif";
+    ctx.fillText(`${year}年`, x + 18, baseY + 32);
+  });
+  ctx.fillStyle = "#8a6232";
+  roundRect(ctx, 48, 1188, 984, 120, 18);
+  ctx.fill();
+  ctx.fillStyle = "#fffdf9";
+  ctx.font = "500 22px 'Noto Sans TC', sans-serif";
+  ctx.fillText("分紅非保證，配息率、匯率與利率都可能波動。", 72, 1236);
+  ctx.fillText("本圖是舉例試算，不構成投資或收益承諾。以正式建議書為準。", 72, 1274);
+  const url = canvas.toDataURL("image/png");
+  const preview = $("#cardPreview");
+  preview.src = url;
+  preview.hidden = false;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `房產活化-${name}.png`;
+  link.click();
 }
-$("#policyAmount").addEventListener("input", () => {
-  $("#policyMode").value = "amt";
-  renderPolicy();
-});
-$("#policyPremium").addEventListener("input", () => {
-  $("#policyMode").value = "prem";
-  renderPolicy();
-});
-for (const id of ["#policyFx", "#policyLoan", "#policyRate", "#policyYears", "#policyGrace"]) {
-  $(id).addEventListener("input", renderPolicy);
-}
-for (const id of ["#cash15", "#cash16", "#loan15", "#loan16"]) $(id).addEventListener("input", renderManual);
-for (const node of document.querySelectorAll("[data-group]")) {
-  node.addEventListener("blur", () => {
-    const value = Number(String(node.value).replace(/,/g, "").trim());
-    if (Number.isFinite(value) && Math.abs(value) >= 1000) node.value = grouped(value);
+
+function bind() {
+  document.querySelectorAll(".maintabs button").forEach((button) => {
+    button.addEventListener("click", () => {
+      document.querySelectorAll(".maintabs button").forEach((item) => item.setAttribute("aria-selected", item === button ? "true" : "false"));
+      $("#tabCalc").hidden = button.dataset.tab !== "calc";
+      $("#tabScript").hidden = button.dataset.tab !== "script";
+      $("#tabRef").hidden = button.dataset.tab !== "ref";
+    });
+  });
+  const rerender = () => { render(); };
+  document.querySelector(".estate").addEventListener("input", (event) => {
+    const target = event.target;
+    if (target.matches("[data-search]")) {
+      const index = Number(target.dataset.search);
+      const host = document.querySelector(`[data-matches="${index}"]`);
+      host.hidden = false;
+      host.innerHTML = matches(target.value).map((fund) => `<button type="button" data-pick="${esc(fund.code)}" data-row="${index}">${esc(fund.code)} ${esc(fund.shortName)}</button>`).join("");
+      return;
+    }
+    if (target.matches("[data-weight]")) rows[Number(target.dataset.weight)].percent = Number(String(target.value).replace(/,/g, ""));
+    if (target.matches("[data-nav]")) rows[Number(target.dataset.nav)].nav = target.value;
+    if (target.matches("[data-div]")) rows[Number(target.dataset.div)].dividend = target.value;
+    if (target.id === "yearSlider") {
+      viewYear = Number(target.value);
+      if (latest) paintYear(latest.plan);
+      return;
+    }
+    if (target.matches("input")) rerender();
+  });
+  document.querySelector(".estate").addEventListener("click", (event) => {
+    const pick = event.target.closest("[data-pick]");
+    if (pick) {
+      const fund = fundByCode.get(pick.dataset.pick);
+      rows[Number(pick.dataset.row)] = { code: fund.code, percent: rows[Number(pick.dataset.row)].percent, nav: fund.code === "ACE17" ? 67.74 : fund.nav, dividend: fund.dividend };
+      renderFundRows();
+      rerender();
+    }
+    const remove = event.target.closest("[data-remove]");
+    if (remove) {
+      rows.splice(Number(remove.dataset.remove), 1);
+      renderFundRows();
+      rerender();
+    }
+  });
+  $("#sexSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    sex = Number(button.dataset.sex);
+    setSeg("sexSeg", "sex", sex);
+    honor = sex === 1 ? "先生" : "小姐";
+    setSeg("honorSeg", "honor", honor);
+    rerender();
+  });
+  $("#productSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    product = button.dataset.product;
+    setSeg("productSeg", "product", product);
+    rerender();
+  });
+  $("#termSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    term = Number(button.dataset.term);
+    setSeg("termSeg", "term", term);
+    rerender();
+  });
+  $("#scenarioSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    scenario = button.dataset.scenario;
+    setSeg("scenarioSeg", "scenario", scenario);
+    rerender();
+  });
+  $("#graceSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    graceUnit = button.dataset.grace;
+    setSeg("graceSeg", "grace", graceUnit);
+    rerender();
+  });
+  $("#honorSeg").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    honor = button.dataset.honor;
+    setSeg("honorSeg", "honor", honor);
+  });
+  $("#yearPrev").addEventListener("click", () => { viewYear = Math.max(1, viewYear - 1); if (latest) paintYear(latest.plan); });
+  $("#yearNext").addEventListener("click", () => { viewYear = Math.min(40, viewYear + 1); if (latest) paintYear(latest.plan); });
+  $("#jumpCross").addEventListener("click", () => { if (latest?.plan.crossover) { viewYear = latest.plan.crossover; paintYear(latest.plan); } });
+  $("#fundAdd").addEventListener("click", () => { rows.push({ code: "", percent: 0 }); renderFundRows(); });
+  $("#fundEven").addEventListener("click", () => {
+    const share = rows.length ? +(100 / rows.length).toFixed(2) : 0;
+    rows.forEach((row) => { row.percent = share; });
+    renderFundRows();
+    rerender();
+  });
+  $("#makeCard").addEventListener("click", drawClientCard);
+  $("#resetAll").addEventListener("click", () => {
+    localStorage.removeItem(STORE);
+    $("#yearSlider").dataset.ready = "";
+    restore();
+    renderFundRows();
+    rerender();
+  });
+  $("#themeToggle").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem(THEME, next);
+    applyTheme(next);
+  });
+  document.querySelectorAll("input[data-group]").forEach((input) => {
+    input.addEventListener("blur", () => {
+      const value = Number(String(input.value).replace(/,/g, ""));
+      if (Number.isFinite(value)) input.value = value.toLocaleString("zh-Hant");
+    });
   });
 }
 
-$("#usdRate").value = String(fundFile.fxUsdDefault || 32);
-$("#policyFx").value = String(fundFile.fxUsdDefault || 32);
-$("#fundFee").value = String(fundFile.feeDefault || 0.95);
-$("#fundSource").textContent = fundsReady
-  ? `${fundFile.source} 可選 ${funds.length} 檔，輸入代碼或名稱即可搜尋。匯率掛牌 ${fundFile.rateListedAt || "—"}。`
-  : "基金資料沒有載入。";
-$("#policySource").textContent = policyReady ? `${meta.note || ""} 重算日期 ${meta.computed || "—"}。` : "";
-
-hydrating = true;
+applyTheme(localStorage.getItem(THEME) || "system");
 try {
-  const saved = JSON.parse(localStorage.getItem(STORE) || "null");
-  if (saved?.fields) {
-    applyFields(saved.fields);
-    if (Array.isArray(saved.rows)) rows = saved.rows.filter((row) => row && typeof row.code === "string").slice(0, 10);
-    $("#usePortfolio").checked = Boolean(saved.usePortfolio);
-  }
+  const catalog = await loadJson("/data/products.json");
+  fillVersion(catalog);
+} catch { /* 版號讀不到時仍可試算 */ }
+try {
+  const fundFile = await loadJson("/data/real-estate/funds.json");
+  funds = fundFile.funds || [];
+  rates = fundFile.rates || [];
+  fundByCode = new Map(funds.map((fund) => [fund.code, fund]));
+  $("#fundSource").textContent = fundFile.source || "";
 } catch {
-  /* 舊的暫存壞掉時，用頁面上的預設值。 */
+  showError("#bootError", "基金清單載入失敗。");
 }
-hydrating = false;
-renderFunds();
-renderManual();
-renderPolicy();
-watchTables();
+try { pfk = await loadJson("/data/real-estate/pfk.json"); } catch { pfk = { meta: {}, grid: {} }; }
+try { uosTables = await loadJson("/data/real-estate/uos.json"); } catch { showError("#bootError", "真鑫富費率載入失敗。"); }
+restore();
+bind();
+renderFundRows();
+await render();

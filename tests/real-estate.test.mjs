@@ -10,6 +10,13 @@ import {
   portfolioPayout,
   remainingPrincipal,
 } from "../js/real-estate.js";
+import { quoteSavings } from "../js/calc.js";
+import {
+  mortgageSchedule,
+  planSchedule,
+  projectUos,
+  uosPayout,
+} from "../js/real-estate-v9.js";
 
 const loan = 1000 * 10000;
 const payment = amortizingPayment(loan, 2.6, 30, 0);
@@ -155,6 +162,42 @@ const sheetSchedule = pfkSchedule({
   loan: { principal: 800 * 10000, annualPercent: 2.6, years: 30, graceYears: 3 },
 });
 assert.equal(sheetSchedule.crossover, 21);
+
+const v9Loan = mortgageSchedule({ principal: 8500000, years: 30, graceMonths: 0, rate1: 3 });
+assert.equal(Math.round(v9Loan.firstPayment), 35836);
+assert.equal(Math.round(v9Loan.yearEnds[0]), 8322537);
+const v9Pay = uosPayout({
+  premium: 5100000, buyFx: 32, payoutFx: 32,
+  funds: [{ percent: 100, nav: 67.74, dividend: 0.8322, periods: 12 }],
+});
+assert.equal(v9Pay.fee, 0.03);
+assert.equal(Math.round(v9Pay.monthly), 60775);
+assert.equal(Math.round(v9Pay.annual), 729299);
+assert.equal(Math.round(v9Pay.monthly - v9Loan.firstPayment), 24939);
+const uosTables = JSON.parse(fs.readFileSync("data/real-estate/uos.json", "utf8"));
+const uos = projectUos({ premium: 5100000, age: 46, sex: 1, assumedReturn: 0.03, tables: uosTables });
+assert.equal(Math.round(uos.rows[0].death), 7140000);
+assert.equal(Math.round(uos.rows[16].death), 8100755);
+const fpeMeta = JSON.parse(fs.readFileSync("data/savings/FPE.json", "utf8"));
+const fpeTable = JSON.parse(fs.readFileSync("data/savings/FPE/2.json", "utf8"));
+const fpe = quoteSavings({ ...fpeMeta, tables: fpeTable }, {
+  age: 46, sex: 1, term: 2, sum: 28.7, scenario: 2, mode: "PUA",
+  method1: "金融機構轉帳", method2: "金融機構轉帳",
+});
+const v9Plan = planSchedule({
+  mortgage: v9Loan,
+  policyRows: fpe.rows.map((row) => ({ age: row.age, cash: row.X, death: row.W })),
+  uosRows: uos.rows,
+  annualDividend: v9Pay.annual,
+  fx: 32,
+});
+assert.equal(v9Plan.crossover, 17);
+assert.equal(Math.round(v9Plan.rows[0].gap), -7471177);
+assert.equal(Math.round(v9Plan.rows[16].gap), 10812);
+assert.equal(Math.round(v9Plan.rows[0].deathBalance), 654263);
+assert.equal(Math.round(v9Plan.rows[16].deathBalance), 14266255);
+assert.equal(Math.round(v9Plan.rows[0].cash), 851360);
+assert.ok(v9Plan.rows[16].usable < v9Plan.rows[17].usable);
 
 const page = fs.readFileSync("real-estate/index.html", "utf8");
 assert.match(page, /noindex,nofollow/);
