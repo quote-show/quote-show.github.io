@@ -514,6 +514,11 @@ html[data-theme="dark"] .scroll td:first-child,
 html[data-theme="dark"] .scroll tr.hl td,
 html[data-theme="dark"] .scroll tr.hl td:first-child { background: var(--card); color: var(--ink); }
 html[data-theme="dark"] .scroll th { background: #3a3228; }
+html[data-theme="dark"] button.entry[aria-pressed="true"] { background: #3a3228; color: var(--ink); }
+html[data-theme="dark"] .scroll.parts .part,
+html[data-theme="dark"] .scroll thead .part { background: #3a3228; color: var(--ink); }
+html[data-theme="dark"] .gold,
+html[data-theme="dark"] .stepper button { color: var(--ink); }
 
 @media (max-width: 680px) {
   .hero { grid-template-columns: 1fr; }

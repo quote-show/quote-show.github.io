@@ -1,4 +1,5 @@
 import { fillVersion, loadJson } from "./ui.js";
+import "./theme.js";
 import { quoteSavings } from "./calc.js";
 import { pfkCell, pfkPremiumFromAmount, pfkSchedule } from "./real-estate.js";
 import {
@@ -12,7 +13,6 @@ import {
 } from "./real-estate-v9.js";
 
 const STORE = "quote-show-estate-v9";
-const THEME = "quote-show-estate-theme";
 const $ = (id) => document.querySelector(id);
 const num = (id) => {
   const text = String($(id).value).replace(/,/g, "").trim();
@@ -54,12 +54,6 @@ const defaults = () => ({
   useYield: false, yieldRate: "14.3", clientName: "客戶", honor: "先生",
   rows: [{ code: "ACE17", percent: 100, nav: 67.74, dividend: 0.8322 }],
 });
-
-function applyTheme(mode) {
-  const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("#themeToggle").textContent = dark ? "淺色模式" : "深色模式";
-}
 
 function setSeg(id, attr, value) {
   document.querySelectorAll(`#${id} button`).forEach((button) => {
@@ -135,7 +129,7 @@ function renderFundRows() {
       <div class="two">
         <label>比例（%）<input data-weight="${index}" type="text" inputmode="decimal" value="${esc(row.percent)}"></label>
         <label>淨值<input data-nav="${index}" type="text" inputmode="decimal" value="${esc(row.nav ?? fund?.nav ?? "")}"></label>
-        <label>每單位配息<input data-div="${index}" type="text" inputmode="decimal" value="${esc(row.dividend ?? fund?.dividend ?? "")}"></label>
+        <label>每單位配息（每次）${fund?.frequency ? `<small>${esc(fund.frequency)}${fund.periods && fund.periods !== 12 ? `，一年 ${fund.periods} 次，月配息按次數換算` : ""}</small>` : ""}<input data-div="${index}" type="text" inputmode="decimal" value="${esc(row.dividend ?? fund?.dividend ?? "")}"></label>
         <button type="button" class="ghost" data-remove="${index}">刪除</button>
       </div>
     </div>`;
@@ -401,6 +395,10 @@ function drawClientCard() {
 }
 
 function bind() {
+  const notes = new URLSearchParams(location.search).get("notes") === "1";
+  const scriptTab = document.querySelector('[data-tab="script"]');
+  if (scriptTab) scriptTab.hidden = !notes;
+  if (!notes) $("#tabScript").hidden = true;
   document.querySelectorAll(".maintabs button").forEach((button) => {
     button.addEventListener("click", () => {
       document.querySelectorAll(".maintabs button").forEach((item) => item.setAttribute("aria-selected", item === button ? "true" : "false"));
@@ -505,11 +503,6 @@ function bind() {
     renderFundRows();
     rerender();
   });
-  $("#themeToggle").addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    localStorage.setItem(THEME, next);
-    applyTheme(next);
-  });
   document.querySelectorAll("input[data-group]").forEach((input) => {
     input.addEventListener("blur", () => {
       const value = Number(String(input.value).replace(/,/g, ""));
@@ -518,7 +511,6 @@ function bind() {
   });
 }
 
-applyTheme(localStorage.getItem(THEME) || "system");
 try {
   const catalog = await loadJson("/data/products.json");
   fillVersion(catalog);

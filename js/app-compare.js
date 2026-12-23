@@ -1,6 +1,7 @@
 import { preferredSavingsMode, quoteProduct, savingsModes } from "./calc.js";
 import { sameTerm, solveFace } from "./compare-solve.js";
 import { fillVersion, loadJson, money, percent, watchTables } from "./ui.js";
+import "./theme.js";
 
 const catalog = await loadJson("data/products.json");
 const index = await loadJson("data/savings-index.json");

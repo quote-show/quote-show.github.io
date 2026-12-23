@@ -108,8 +108,9 @@ export function uosPayout({ premium, buyFx, payoutFx, funds }) {
     const nav = Number(fund.nav);
     const dividend = Number(fund.dividend) || 0;
     const periods = Number(fund.periods);
-    const fxBuy = Number(fund.buyFx) > 0 ? Number(fund.buyFx) : buyFx;
-    const fxPay = Number(fund.payoutFx) > 0 ? Number(fund.payoutFx) : payoutFx;
+    const twd = fund.currency === "TWD";
+    const fxBuy = twd ? 1 : (Number(fund.buyFx) > 0 ? Number(fund.buyFx) : buyFx);
+    const fxPay = twd ? 1 : (Number(fund.payoutFx) > 0 ? Number(fund.payoutFx) : payoutFx);
     if (!(nav > 0) || !(fxBuy > 0)) return { ...fund, missing: "淨值或匯率無法計算" };
     const allocation = net * percent / 100;
     const units = allocation / fxBuy / nav;

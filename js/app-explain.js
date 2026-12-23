@@ -1,4 +1,5 @@
 import { fillVersion, loadJson } from "./ui.js";
+import "./theme.js";
 
 const catalog = await loadJson("data/products.json");
 fillVersion(catalog);
