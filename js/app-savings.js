@@ -1,5 +1,6 @@
 import { preferredSavingsMode, quoteProduct, quoteRpu, quoteWithdraw, savingsModes, sheetIrr } from "./calc.js";
 import { fillVersion, isKeyYear, loadJson, money, percent, resolveAge, stoppedLabel, watchTables } from "./ui.js";
+import "./theme.js";
 
 const catalog = await loadJson("data/products.json");
 fillVersion(catalog);

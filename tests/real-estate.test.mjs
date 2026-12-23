@@ -199,12 +199,46 @@ assert.equal(Math.round(v9Plan.rows[16].deathBalance), 14266255);
 assert.equal(Math.round(v9Plan.rows[0].cash), 851360);
 assert.ok(v9Plan.rows[16].usable < v9Plan.rows[17].usable);
 
+const fundCatalog = JSON.parse(fs.readFileSync("data/real-estate/funds.json", "utf8"));
+const p0050 = fundCatalog.funds.find((fund) => fund.code === "P0050");
+assert.equal(p0050.name, "元大台灣卓越50證券投資信託基金");
+assert.equal(p0050.currency, "TWD");
+assert.equal(p0050.frequency, "半年配");
+assert.equal(p0050.periods, 2);
+assert.equal(p0050.nav, 89.55);
+assert.equal(p0050.dividend, 0.6);
+const p0050Pay = uosPayout({
+  premium: 5100000,
+  buyFx: 32,
+  payoutFx: 32,
+  funds: [{ percent: 100, currency: "TWD", nav: p0050.nav, dividend: p0050.dividend, periods: p0050.periods }],
+});
+const p0050Units = 5100000 * 0.97 / 89.55;
+assert.equal(p0050Pay.lines[0].units, p0050Units);
+assert.equal(p0050Pay.monthly, p0050Units * 0.6 * 2 / 12);
+assert.notEqual(Math.round(p0050Pay.monthly), Math.round(p0050Units * 0.6));
+assert.notEqual(Math.round(p0050Pay.monthly), Math.round(p0050Units * 0.6 * 2 / 12 / 32));
+const p0050PayFx1 = uosPayout({
+  premium: 5100000,
+  buyFx: 1,
+  payoutFx: 1,
+  funds: [{ percent: 100, currency: "TWD", nav: p0050.nav, dividend: p0050.dividend, periods: p0050.periods }],
+});
+assert.equal(p0050PayFx1.monthly, p0050Pay.monthly);
+const aceUsd = uosPayout({
+  premium: 5100000, buyFx: 32, payoutFx: 32,
+  funds: [{ percent: 100, currency: "USD", nav: 67.74, dividend: 0.8322, periods: 12 }],
+});
+assert.equal(Math.round(aceUsd.monthly), 60775);
+
 const page = fs.readFileSync("real-estate/index.html", "utf8");
 assert.match(page, /noindex,nofollow/);
 assert.match(page, /配息不保證/);
 assert.match(page, /紅利不保證/);
 assert.match(page, /不是投資建議/);
 assert.match(page, /正式建議書/);
+assert.match(page, /data-tab="script"[^>]*hidden/);
+assert.match(fs.readFileSync("js/app-real-estate.js", "utf8"), /notes.*=== "1"/);
 assert.doesNotMatch(page, /09\d{2}-?\d{3}-?\d{3}|0\d{1,2}-\d{7}/);
 
 console.log("real-estate checks passed");

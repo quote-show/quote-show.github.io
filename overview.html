@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="light dark">
   <title>保障總覽｜報價工具</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/quote.css?v=5">
+  <link rel="stylesheet" href="css/quote.css?v=10">
   <style>
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
     .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 13px; }
@@ -28,6 +29,7 @@
       .family-card::before { display: none; }
     }
   </style>
+  <script src="js/theme-boot.js"></script>
 </head>
 <body>
   <header class="top">
@@ -39,6 +41,7 @@
       <a href="compare.html">比較</a>
       <a href="real-estate/">房產</a>
     </nav>
+    <button type="button" class="ghost theme-toggle" id="themeToggle">深色模式</button>
   </header>
   <main class="sheet">
     <section class="family-card">
