@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>投資型試算｜報價工具</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/quote.css?v=10">
+</head>
+<body class="invest-page">
+  <header class="top">
+    <a class="brand" href="../index.html">報價工具</a>
+    <nav>
+      <a href="../index.html">首頁</a>
+      <a href="../protection.html">保障型</a>
+      <a href="../savings.html">儲蓄型</a>
+      <a href="../compare.html">比較</a>
+      <a href="../real-estate/">房產</a>
+      <a href="./" aria-current="page">投資</a>
+    </nav>
+    <button type="button" class="ghost theme-toggle" id="themeToggle">深色模式</button>
+  </header>
+  <main class="sheet">
+    <section class="family-card">
+      <header class="family-head">
+        <div class="family-brand">
+          <h1>投資型試算</h1>
+        </div>
+        <p class="rule" aria-hidden="true"><span></span></p>
+      </header>
+      <div class="family-body invest">
+        <p class="warn"><b>配息、撥回與投資報酬率皆不保證。</b>投資型保單之配息、撥回與投資報酬率皆不保證，淨值與匯率隨市場波動，試算結果僅供參考，實際以保單條款與公司核保為準。</p>
+        <p class="error" id="bootError" hidden></p>
+
+        <section class="panel">
+          <header><h2>商品與客戶資料</h2><span class="tag">〔試算〕</span></header>
+          <div class="two">
+            <label>商品
+              <select id="prod">
+                <option value="UOS">真鑫富 UOS（台幣）</option>
+                <option value="UOT">外幣計價真鑫富 UOT（美元）</option>
+                <option value="UOU">真吉富 UOU（台幣）</option>
+                <option value="UOV">外幣計價真吉富 UOV（美元）</option>
+              </select>
+            </label>
+            <label>型別
+              <span class="seg" id="typSeg">
+                <button type="button" data-typ="A" aria-pressed="true">甲型</button>
+                <button type="button" data-typ="B" aria-pressed="false">乙型</button>
+              </span>
+            </label>
+            <label>性別
+              <span class="seg" id="sexSeg">
+                <button type="button" data-sex="M" aria-pressed="true">男</button>
+                <button type="button" data-sex="F" aria-pressed="false">女</button>
+              </span>
+            </label>
+            <label>生日（民國 年/月/日）
+              <input id="bday" value="61/10/14" placeholder="61/10/14 或 611014">
+              <small id="bdayHint">保險年齡依生日計算</small>
+            </label>
+            <label>保險年齡
+              <input id="age" type="text" inputmode="numeric" value="54">
+              <small>改生日會自動算；也可直接填</small>
+            </label>
+            <label>幣別<input id="curShow" disabled value="台幣"></label>
+            <label>躉繳保費（<span class="u">元</span>）
+              <input id="prem" value="1,550,000" inputmode="decimal">
+              <small id="premHint">保費費用 5%，實際投入 1,472,500 元</small>
+            </label>
+            <label>基本保額（<span class="u">元</span>）
+              <input id="face" value="2,000,000" inputmode="decimal">
+              <small id="faceHint">參考範圍 1,860,000～3,100,000 元</small>
+            </label>
+            <label>保險自動調整基本保額批註條款（VU15）
+              <span class="seg" id="vuSeg">
+                <button type="button" data-vu="0" aria-pressed="true">否</button>
+                <button type="button" data-vu="1" aria-pressed="false">是</button>
+              </span>
+              <small>選「是」時，到 31、41、51、61、71、91 歲的保單週年日，若算出來的保額比較低，基本保額會往下調，不會往上調</small>
+            </label>
+            <label>假設投資報酬率（%）
+              <input id="ret" type="text" inputmode="decimal" value="1.50">
+              <small>只用來算利益表算法的對照數字，本配置不用這個數</small>
+            </label>
+            <label>目前配置預估平均報酬率
+              <input id="allocRet" disabled value="">
+              <small>把每一年的總報酬平均起來。比例會隨時間改變，所以不用剛投保時的比例。若後期帳戶被扣完，會改以實際領回的配息加期末帳戶換算年化。</small>
+            </label>
+            <label id="enoticeBox" class="check" hidden>
+              <input type="checkbox" id="enotice" checked>
+              申請電子服務通知（真吉富免收每月管理費）
+            </label>
+            <label id="fxBox" hidden>1 美元＝多少台幣
+              <input id="fx" type="text" inputmode="decimal" placeholder="請自填">
+              <small>只用來判斷新臺幣 1,000／2,000 元門檻</small>
+            </label>
+          </div>
+          <div class="nm" id="nmBox"></div>
+          <p class="actions">
+            <button type="button" class="gold" id="auto">重新自動配置</button>
+          </p>
+          <p class="error" id="warn" hidden></p>
+        </section>
+
+        <section class="panel">
+          <header><h2>重點結果</h2><span class="tag">〔非保證〕</span></header>
+          <div class="hero" id="cards"></div>
+          <p class="demo" id="why"></p>
+        </section>
+
+        <section class="panel">
+          <header><h2>標的配置與扣取順序</h2><span class="tag">〔可調整〕</span></header>
+          <p class="demo">專屬帳戶不能調整配置比例。其餘標的以 1% 為單位，每檔至少 5%，合計要 100%。全委標的現金提解 100% 回補原標的。UOS、UOU 預設 DSE11 與 FBT9 各 5%，其餘放 JFP11。</p>
+          <p class="demo" id="retBox"></p>
+          <div class="scroll"><table id="alloc"></table></div>
+          <p class="demo" id="sumLine"></p>
+          <p class="actions"><button type="button" class="ghost" id="addFund">新增其他標的</button></p>
+        </section>
+
+        <section class="panel">
+          <header><h2>每月配息／撥回流向</h2><span class="tag">〔非保證〕</span></header>
+          <div class="scroll"><table id="flow"></table></div>
+          <ul class="rules">
+            <li>每次配息或撥回未滿新臺幣 1,000 元：進同幣別專屬帳戶，可用來扣每月費用。</li>
+            <li>滿 1,000 元：直接匯給客戶。設定再投入的部分會買回原標的，不進專屬帳戶。</li>
+            <li>每月 25 日：各專屬帳戶合計超過新臺幣 2,000 元，才匯給客戶。</li>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <header><h2>第 1 年每月專屬帳戶變化</h2><span class="tag">〔試算〕</span></header>
+          <p class="demo">順序假設：每月先扣保險成本（和管理費），再入帳配息，25 日檢查是否匯出。</p>
+          <div class="scroll"><table id="m12"></table></div>
+        </section>
+
+        <section class="panel">
+          <header><h2>逐年保險成本、配息與帳戶金額</h2><span class="tag">〔試算〕</span></header>
+          <p class="demo" id="sec6hint"></p>
+          <div class="scroll"><table id="rettbl"></table></div>
+          <h3>每年明細</h3>
+          <div class="scroll"><table id="yt"></table></div>
+          <h3>各標的每年年底金額</h3>
+          <div class="scroll"><table id="fv"></table></div>
+        </section>
+
+        <section class="panel">
+          <header><h2>資料說明</h2></header>
+          <p class="demo" id="src"></p>
+        </section>
+      </div>
+      <footer class="foot">
+        <span>個人試算工具，實際保費、核保與給付以公司正式建議書及保單條款為準</span>
+        <strong data-version>DEMO-0</strong>
+      </footer>
+    </section>
+  </main>
+  <script type="module" src="/js/app-investment.js"></script>
+</body>
+</html>

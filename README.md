@@ -19,6 +19,7 @@ Show 的個人保險快速試算站。純靜態檔案，GitHub Pages 從 `main` 
 | `explain.html` | 商品解說（條款與費率表上的給付） |
 | `waiver.html` | WP、WPA、WPF1、WPH 的差異 |
 | `savings.html` | 儲蓄型：快速選商品、生存金領回、逐年解約金與身故給付 |
+| `investment/` | 投資型：U 系列躉繳、保額、免體檢額度、標的配置與專屬帳戶逐月試算 |
 | `data/savings-index.json` | 儲蓄型篩選用目錄（幣別、年期、有無生存金），由各商品 JSON 整理 |
 | `compare.html` | 儲蓄型並排，最多三欄 |
 | `css/quote.css` | 配色與手機卡片 |
