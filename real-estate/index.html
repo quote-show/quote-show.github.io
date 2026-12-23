@@ -9,7 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/quote.css?v=6">
+  <link rel="stylesheet" href="/css/quote.css?v=11">
+  <script src="/js/theme-boot.js"></script>
 </head>
 <body class="estate-page">
   <header class="top">
@@ -36,7 +37,7 @@
         <p class="warn"><b>配息不保證、紅利不保證、分紅非保證。</b>配息率、匯率與利率都可能波動。本頁是舉例試算，不是投資建議，不構成投資或收益承諾。實際保費、核保、解約金與給付以公司正式建議書及保單條款為準；房貸以銀行核貸條件為準。</p>
         <div class="maintabs" role="tablist">
           <button type="button" role="tab" data-tab="calc" aria-selected="true">活化房產試算</button>
-          <button type="button" role="tab" data-tab="script" aria-selected="false">業務話術小抄</button>
+          <button type="button" role="tab" data-tab="script" aria-selected="false" hidden>業務話術小抄</button>
           <button type="button" role="tab" data-tab="ref" aria-selected="false">標的／對照參考</button>
         </div>
         <p class="actions"><button type="button" class="ghost" id="resetAll">重設為預設</button></p>
@@ -103,7 +104,7 @@
 
           <section class="panel">
             <header><h2>投資型配息標的</h2><span class="tag">〔非保證〕</span></header>
-            <p class="warn">配息不保證。淨值、每單位配息與匯率會變動。預設 ACE17 100%，淨值 67.74、月配 0.8322，可自行改。保單費用率依投入本金：未滿 200 萬 5%、未滿 500 萬 4%、未滿 1,000 萬 3%、1,000 萬以上 2%。</p>
+            <p class="warn">配息不保證。淨值、每單位配息與匯率會變動。預設 ACE17 100%，淨值 67.74、月配 0.8322，可自行改。每單位配息是每次配息金額；半年配、季配、年配會依一年配息次數換算成月平均。台幣基金以台幣 1:1 計算，不套用美元匯率。保單費用率依投入本金：未滿 200 萬 5%、未滿 500 萬 4%、未滿 1,000 萬 3%、1,000 萬以上 2%。</p>
             <div id="fundRows"></div>
             <p class="actions"><button type="button" class="gold" id="fundAdd">新增基金</button><button type="button" class="ghost" id="fundEven">平均分配</button><span id="fundWeight"></span></p>
             <p class="error" id="fundError" hidden></p>

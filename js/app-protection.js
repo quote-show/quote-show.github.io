@@ -2,6 +2,7 @@ import { listRiders, modeName, quoteBundle } from "./bundle.js";
 import { quoteProduct, sumLimits } from "./calc.js";
 import { insuranceAge } from "./engine.js";
 import { fillVersion, loadJson, money, resolveAge, stoppedLabel, watchTables } from "./ui.js";
+import "./theme.js";
 
 const catalog = await loadJson("data/products.json");
 fillVersion(catalog);

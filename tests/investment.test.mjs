@@ -126,6 +126,7 @@ assert.equal(defaultAllocState("UOS").diaCode, "none");
 
 const html = fs.readFileSync("investment/index.html", "utf8");
 assert.match(html, /noindex, nofollow/);
+assert.match(html, /js\/theme-boot\.js/);
 assert.doesNotMatch(html, /業務須知|佣金|電話/);
 assert.doesNotMatch(html, /uploads\//);
 

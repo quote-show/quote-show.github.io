@@ -1,4 +1,5 @@
 import { fillVersion, loadJson, watchTables } from "./ui.js";
+import "./theme.js";
 import {
   CURRENCY_NAME,
   defaultAllocState,
@@ -15,7 +16,6 @@ import {
   growthRate,
 } from "./investment.js";
 
-const THEME = "quote-show-estate-theme";
 const $ = (id) => document.querySelector(id);
 const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
 const num = (id) => {
@@ -31,12 +31,6 @@ let type = "A";
 let sex = "M";
 let vu15 = false;
 let alloc = defaultAllocState("UOS");
-
-function applyTheme(mode) {
-  const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("#themeToggle").textContent = dark ? "淺色模式" : "深色模式";
-}
 
 function setSeg(id, attr, value) {
   document.querySelectorAll(`#${id} button`).forEach((button) => {
@@ -408,11 +402,6 @@ function resetAlloc() {
 }
 
 function bind() {
-  $("#themeToggle").addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    localStorage.setItem(THEME, next);
-    applyTheme(next);
-  });
   $("#typSeg").addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -541,7 +530,6 @@ function bind() {
   });
 }
 
-applyTheme(localStorage.getItem(THEME) || "system");
 bind();
 watchTables();
 try {
