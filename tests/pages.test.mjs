@@ -16,6 +16,12 @@ for (const file of pages) {
   assert.doesNotMatch(html, />組合</);
 }
 
+const css = fs.readFileSync("css/quote.css", "utf8");
+assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*auto/);
+assert.match(css, /input\[type="date"\]/);
+assert.match(css, /max-width:\s*100%/);
+assert.match(css, /min-width:\s*0/);
+
 const estate = fs.readFileSync("real-estate/index.html", "utf8");
 assert.match(estate, /noindex,nofollow/);
 assert.match(estate, /房產活化試算/);

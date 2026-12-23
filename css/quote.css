@@ -48,14 +48,17 @@ button, input, select { font: inherit; color: var(--ink); }
 .top {
   width: min(480px, 100%);
   margin: 0 auto;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
+  column-gap: 8px;
+  row-gap: 4px;
+  padding: 6px 10px 4px;
 }
 
 .brand {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -67,7 +70,14 @@ button, input, select { font: inherit; color: var(--ink); }
   white-space: nowrap;
 }
 
-.top nav { display: flex; gap: 2px; }
+.top nav {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+}
 
 .top nav a {
   text-decoration: none;
@@ -85,7 +95,14 @@ button, input, select { font: inherit; color: var(--ink); }
 
 .sheet {
   width: min(480px, calc(100% - 16px));
+  max-width: 100%;
   margin: 0 auto 24px;
+  min-width: 0;
+}
+
+.panel, .family-card, .family-body, label, .two, .stepper {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .family-card {
@@ -217,6 +234,9 @@ label { display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 4px
 
 input, select, textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 44px;
   border: 1px solid var(--line-mid);
   border-radius: 12px;
@@ -224,6 +244,25 @@ input, select, textarea {
   padding: 0 12px;
   font-size: 16px;
   font-family: inherit;
+}
+
+input[type="date"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="time"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="date"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-width: 0;
 }
 
 input[type="checkbox"],
@@ -357,8 +396,7 @@ th:first-child, td:first-child { text-align: left; }
 }
 
 @media (max-width: 420px) {
-  .top { flex-wrap: wrap; }
-  .top nav { width: 100%; justify-content: space-between; }
+  .top nav a { padding: 6px 4px; }
 }
 
 .estate .warn {
@@ -456,7 +494,14 @@ th:first-child, td:first-child { text-align: left; }
 
 .estate table { font-variant-numeric: tabular-nums; }
 
-.theme-toggle { margin-left: auto; }
+.theme-toggle {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  min-height: 36px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
 .maintabs { display: flex; gap: 8px; margin: 12px 0; }
 .maintabs button {
   flex: 1;
