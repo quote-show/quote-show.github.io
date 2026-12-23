@@ -13,6 +13,7 @@ for (const file of pages) {
   assert.match(html, />儲蓄型</);
   assert.match(html, />比較</);
   assert.match(html, /href="real-estate\/"/);
+  assert.match(html, /href="investment\/"/);
   assert.doesNotMatch(html, />組合</);
 }
 
@@ -26,6 +27,7 @@ const estate = fs.readFileSync("real-estate/index.html", "utf8");
 assert.match(estate, /noindex,nofollow/);
 assert.match(estate, /房產活化試算/);
 assert.match(estate, /個人試算工具，實際保費、核保與給付以公司正式建議書及保單條款為準/);
+assert.match(estate, /href="\.\.\/investment\/"/);
 assert.match(estate, /id="themeToggle"/);
 assert.match(estate, /js\/theme-boot\.js/);
 assert.match(estate, /data-tab="script"[^>]*hidden/);
@@ -34,6 +36,17 @@ const theme = fs.readFileSync("js/theme.js", "utf8");
 assert.match(themeBoot, /quote-show-estate-theme/);
 assert.match(theme, /quote-show-estate-theme/);
 assert.match(theme, /prefers-color-scheme/);
+
+const invest = fs.readFileSync("investment/index.html", "utf8");
+assert.match(invest, /noindex, nofollow/);
+assert.match(invest, /投資型試算/);
+assert.match(invest, /配息、撥回與投資報酬率皆不保證/);
+assert.match(invest, /個人試算工具，實際保費、核保與給付以公司正式建議書及保單條款為準/);
+assert.doesNotMatch(invest, /業務須知/);
+assert.doesNotMatch(invest, /佣金/);
+assert.doesNotMatch(invest, /<img/);
+assert.match(invest, /id="themeToggle"/);
+assert.match(invest, /js\/theme-boot\.js/);
 
 const protection = fs.readFileSync("protection.html", "utf8");
 assert.match(protection, /<title>保障型｜報價工具<\/title>/);
