@@ -8,6 +8,7 @@ import {
   feeRate,
   insuranceAgeFromBirthday,
   parseBirthday,
+  parseLooseNumber,
   quoteInvestment,
   vuFace,
   vuRatio,
@@ -49,7 +50,46 @@ const exam = examCheck({
 });
 assert.equal(exam.status, "within");
 assert.equal(exam.limit, 10000000);
-assert.equal(exam.premiumLimit, 50000000);
+assert.equal(exam.riskAmount, 450000);
+assert.equal(exam.premiumLimit, undefined);
+assert.equal(catalog.examTable[0].aLimitWan, 1200);
+assert.equal(catalog.examUpdated, "115/12/11");
+
+assert.equal(parseLooseNumber("1，550，000"), 1550000);
+assert.equal(parseLooseNumber("１，５５０，０００"), 1550000);
+assert.equal(Number.isNaN(parseLooseNumber("abc")), true);
+assert.equal(insuranceAgeFromBirthday("120/1/1", new Date(2026, 11, 30)), null);
+
+const blank = quoteInvestment(catalog, funds, {
+  product: "UOS", type: "A", sex: "M", age: "", premium: "", face: "abc", assumedReturn: 0.015,
+});
+assert.match(blank.error, /躉繳保費/);
+const zeroPrem = quoteInvestment(catalog, funds, {
+  product: "UOS", type: "A", sex: "M", age: 54, premium: 0, face: 2000000, assumedReturn: 0.015,
+});
+assert.match(zeroPrem.error, /大於 0/);
+const decimalAge = quoteInvestment(catalog, funds, {
+  product: "UOS", type: "A", sex: "M", age: 54.5, premium: 1550000, face: 2000000, assumedReturn: 0.015,
+});
+assert.match(decimalAge.error, /整數/);
+const overAlloc = quoteInvestment(catalog, funds, {
+  product: "UOS", type: "A", sex: "M", age: 54, premium: 1550000, face: 2000000, assumedReturn: 0.015,
+  alloc: { diaCode: "DSE11", diaWeight: 5 },
+});
+assert.ok(overAlloc.allocated.items.every((item) => item.account || item.weight >= 0));
+const badDia = quoteInvestment(catalog, funds, {
+  product: "UOT", type: "A", sex: "M", age: 54, premium: 50000, face: 70000, assumedReturn: 0.015, fx: 32,
+  alloc: { diaCode: "FRD11", diaWeight: 150 },
+});
+assert.equal(badDia.sim.years.length, 0);
+assert.ok(badDia.allocated.warns.some((text) => text.includes("100%") || text.includes("負比例")));
+
+const typeB = examCheck({ table: catalog.examTable, age: 72, type: "B", currency: "TWD", face: 100000, premium: 50000, fx: 0 });
+assert.equal(typeB.status, "exam-required");
+const typeA71 = examCheck({ table: catalog.examTable, age: 72, type: "A", currency: "TWD", face: 200000, premium: 100000, fx: 0 });
+assert.equal(typeA71.riskAmount, 100000);
+assert.equal(typeA71.status, "over");
+assert.equal(typeA71.limit, 50000);
 
 const quote = quoteInvestment(catalog, funds, {
   product: "UOS",
@@ -126,6 +166,9 @@ assert.equal(defaultAllocState("UOS").diaCode, "none");
 
 const html = fs.readFileSync("investment/index.html", "utf8");
 assert.match(html, /noindex, nofollow/);
+assert.match(html, /115\/12\/11|客戶簡報模式/);
+assert.match(html, /id="chartAlloc"/);
+assert.match(html, /歷史假設模擬/);
 assert.match(html, /js\/theme-boot\.js/);
 assert.doesNotMatch(html, /業務須知|佣金|電話/);
 assert.doesNotMatch(html, /uploads\//);

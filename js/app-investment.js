@@ -10,6 +10,7 @@ import {
   isFxProduct,
   isSlotProduct,
   parseBirthday,
+  parseLooseNumber,
   quoteInvestment,
   shownAnnual,
   shownCumulative,
@@ -18,11 +19,7 @@ import {
 
 const $ = (id) => document.querySelector(id);
 const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
-const num = (id) => {
-  const text = String($(id).value).replace(/,/g, "").trim();
-  if (text === "") return NaN;
-  return Number(text);
-};
+const num = (id) => parseLooseNumber($(id).value);
 
 let catalog = null;
 let fundsFile = null;
@@ -67,14 +64,21 @@ function readAllocFromDom() {
     product: $("#prod").value,
     type,
     sex,
-    age: num("#age"),
-    premium: num("#prem"),
-    face: num("#face"),
-    assumedReturn: num("#ret") / 100,
     vu15,
     eNotice: $("#enotice").checked,
-    fx: num("#fx") || 0,
-    alloc,
+    healthDiscount: $("#health").checked,
+    fx: $("#fx").value,
+    premium: $("#prem").value,
+    face: $("#face").value,
+    age: $("#age").value,
+    assumedReturn: Number.isFinite(num("#ret")) ? num("#ret") / 100 : $("#ret").value,
+    alloc: {
+      ...alloc,
+      multiple: Number.isFinite(num("#mult")) ? num("#mult") : 1.4,
+      basis: $("#basis").value,
+      incomeCurrency: $("#incCur").value,
+      targetYield: Number.isFinite(num("#tgtY")) ? num("#tgtY") : 6,
+    },
   };
 }
 
@@ -104,34 +108,32 @@ function renderExam(quote) {
   const typeName = quote.input.type === "B" ? "乙型" : "甲型";
   const row = check.row;
   let body = "";
-  if (check.status === "under15") body = `<p class="demo">未滿 15 歲依投保規則</p>`;
-  else if (check.status === "out-of-range") body = `<p class="demo">保險年齡超出 15～80 歲範圍</p>`;
-  else if (check.status === "exam-required") body = `<p class="demo">71～80 歲甲型無免體檢額度表列（乙型一律體檢），依核保規則</p>`;
-  else if (check.status === "need-fx") body = `<p class="demo">美元商品請先填匯率，才能換算台幣判斷</p>`;
+  const wan = (value) => `${(value / 10000).toLocaleString("en-US")} 萬元`;
+  if (check.status === "out-of-range") body = `<p class="demo">保險年齡超出 0～80 歲範圍</p>`;
+  else if (check.status === "exam-required") body = `<p class="demo">71～80 歲乙型一律體檢。甲型免體檢額度為 5 萬元。</p>`;
+  else if (check.status === "need-fx") body = `<p class="demo">美元商品請先填匯率，才能把通算保額換算成台幣判斷免體檢額度。</p>`;
   else {
-    const wan = (value) => `${(value / 10000).toLocaleString("en-US")} 萬元`;
+    const riskLabel = quote.input.type === "B" ? "通算保額（基本保額）" : "通算保額（基本保額－躉繳保費）";
     body = `<div class="nm-grid">
       <div><span>免體檢額度</span><b>${wan(check.limit)}</b></div>
-      <div><span>推算免體檢保費上限（約）</span><b>${wan(check.premiumLimit)}</b></div>
-      <div><span class="pill ${check.status === "within" ? "in" : "out"}">${check.status === "within" ? "免體檢額度內" : "超過免體檢額度，可能需體檢"}</span></div>
+      <div><span>${riskLabel}</span><b>${money(quote.product.currency === "USD" ? check.riskAmount / (quote.input.fx || 1) : check.riskAmount)} ${unit()}</b></div>
+      <div><span class="pill ${check.status === "within" ? "in" : "out"}">${check.status === "within" ? "免體檢額度內" : "超過免體檢額度，須辦理體檢"}</span></div>
     </div>
-    <p class="demo">比較：基本保額 ${money(quote.input.face)} ${unit()}，免體檢額度 ${wan(check.limit)}；躉繳保費 ${money(quote.input.premium)} ${unit()}，推算保費上限 ${wan(check.premiumLimit)}。</p>`;
+    <p class="demo">比較：${riskLabel} ${check.riskAmount.toLocaleString("en-US")} 元，免體檢額度 ${wan(check.limit)}。甲型通算保額係數＝1－（保險費÷基本保額），乙型係數為 1。${check.items ? `對應體檢項目：${esc(check.items)}。` : ""}</p>`;
   }
   const rows = catalog.examTable.map((item) => {
-    const last = item.min === 71;
     const hl = row && item.min === row.min ? " class=\"hl\"" : "";
-    if (last) return `<tr${hl}><td>${item.label}</td><td>—</td><td>—</td><td colspan="2">一律體檢</td></tr>`;
-    return `<tr${hl}><td>${item.label}</td><td>${item.aFaceWan.toLocaleString("en-US")} 萬元</td><td>${item.aPremWan.toLocaleString("en-US")} 萬元</td><td>${item.bFaceWan.toLocaleString("en-US")} 萬元</td><td>${item.bPremWan.toLocaleString("en-US")} 萬元</td></tr>`;
+    const bText = item.bAlwaysExam ? "一律體檢" : `${item.bLimitWan.toLocaleString("en-US")} 萬元`;
+    return `<tr${hl}><td>${item.label}</td><td>${item.aLimitWan.toLocaleString("en-US")} 萬元</td><td>${bText}</td></tr>`;
   }).join("");
   box.innerHTML = `<p><b>免體檢額度（${typeName}，保險年齡 ${quote.input.age} 歲${row ? `，${row.label}` : ""}）</b></p>${body}
     <details${open ? " open" : ""}>
-      <summary>查看 15～80 歲免體檢額度對照表（含甲型／乙型）</summary>
+      <summary>查看免體檢額度對照表（含甲型／乙型）</summary>
       <div class="scroll"><table>
-        <tr><th rowspan="2">被保險人年齡</th><th colspan="2">甲型</th><th colspan="2">乙型</th></tr>
-        <tr><th>免體檢額度</th><th>推算免體檢保費上限（約）</th><th>免體檢額度</th><th>推算免體檢保費上限（約）</th></tr>
+        <tr><th>被保險人年齡</th><th>甲型免體檢額度</th><th>乙型免體檢額度</th></tr>
         ${rows}
       </table></div>
-      <p class="demo">累計通算：與指定投資型壽險商品通算保額計算體檢額度；實際以正式投保規則與核保為準。額度以台幣計價基準。</p>
+      <p class="demo">規則來源：富邦人壽 UOS／UOT／UOU／UOV 投保規則，115/12/11 起適用。四檔商品額度相同；UOU、UOV 另須符合保戶專案資格。與指定投資型壽險商品合併計算體檢額度。美元保額換算台幣後比較。實際以正式投保規則與核保為準。</p>
     </details>`;
 }
 
@@ -151,7 +153,7 @@ function renderAlloc(quote) {
   const diaFund = alloc.diaCode !== "none" ? fundsByCode.get(alloc.diaCode) : null;
   const diaRow = `<tr>
     <td>${diaOn ? items.find((item) => item.discretionary).order : "—"}</td>
-    <td><select id="diaSel"><option value="none"${alloc.diaCode === "none" ? " selected" : ""}>不配置</option>${diaList.map((fund) => `<option value="${fund.code}"${alloc.diaCode === fund.code ? " selected" : ""}>${esc(fund.code)} ${esc(fund.name)}${esc(optInfo(fund))}</option>`).join("")}</select><small>全委標的</small></td>
+    <td><select id="diaSel"><option value="none"${alloc.diaCode === "none" ? " selected" : ""}>不配置</option>${diaList.map((fund) => `<option value="${fund.code}"${alloc.diaCode === fund.code ? " selected" : ""}>${esc(fund.code)} ${esc(fund.name)}${esc(optInfo(fund))}</option>`).join("")}</select> <button type="button" class="ghost" data-pick="dia">搜尋</button><small>全委標的</small></td>
     <td>${diaFund ? CURRENCY_NAME[diaFund.currency] : "—"}</td>
     <td><input id="diaWin" type="number" min="0" max="100" step="1" value="${diaOn ? alloc.diaWeight : 0}">%</td>
     <td>${diaOn ? money(quote.net * alloc.diaWeight / 100) : "—"}</td>
@@ -209,9 +211,9 @@ function renderAlloc(quote) {
     }
     const mainOpts = eligible(productCode).filter((fundItem) => !fundItem.discretionary && fundItem.yield > 0 && (fundItem.code === item.code || !used.filter((code) => code !== alloc.mainCode).includes(fundItem.code))).sort((a, b) => (a.code === "JFP11" ? -1 : b.code === "JFP11" ? 1 : a.code.localeCompare(b.code)));
     const label = item.code === alloc.mainCode
-      ? `<select id="mainSel">${optionsHtml(mainOpts, item.code)}</select><small>主力配息基金</small>`
+      ? `<select id="mainSel">${optionsHtml(mainOpts, item.code)}</select> <button type="button" class="ghost" data-pick="main">搜尋</button><small>主力配息基金</small>`
       : item.slot != null
-        ? `<select class="slotsel" data-k="${item.slot}">${slotOpts(item.slot)}</select><small>可改選其他標的；比例 0% 或 5% 以上</small>`
+        ? `<select class="slotsel" data-k="${item.slot}">${slotOpts(item.slot)}</select> <button type="button" class="ghost" data-pick="slot-${item.slot}">搜尋</button><small>可改選其他標的；比例 0% 或 5% 以上</small>`
         : `${esc(item.code)} ${esc(fund.name)}`;
     html += `<tr>
       <td>${item.order}</td>
@@ -244,17 +246,38 @@ function render() {
   $("#curShow").value = CURRENCY_NAME[product.currency];
   $("#enoticeBox").hidden = !product.monthlyFee;
   $("#fxBox").hidden = product.currency !== "USD";
-  const fee = feeRate(product, num("#prem"));
-  const net = num("#prem") * (1 - fee);
-  $("#premHint").textContent = `保費費用 ${(fee * 100).toFixed(1).replace(/\.0$/, "")}%，實際投入 ${formatAmount(product.currency, net)} ${product.currency === "TWD" ? "元" : "美元"}`;
-  const range = faceRange(Math.floor(num("#age")), fee, num("#prem"), type);
-  $("#faceHint").textContent = `參考範圍 ${formatAmount(product.currency, range.min)}～${formatAmount(product.currency, range.max)} ${product.currency === "TWD" ? "元" : "美元"}`;
+  const premium = num("#prem");
+  const ageValue = num("#age");
+  const fee = Number.isFinite(premium) && premium > 0 ? feeRate(product, premium) : null;
+  if (fee == null) {
+    $("#premHint").textContent = "請輸入有效且大於 0 的躉繳保費";
+    $("#faceHint").textContent = "保費有效後才會顯示參考範圍";
+  } else {
+    const net = premium * (1 - fee);
+    $("#premHint").textContent = `保費費用 ${(fee * 100).toFixed(1).replace(/\.0$/, "")}%，實際投入 ${formatAmount(product.currency, net)} ${product.currency === "TWD" ? "元" : "美元"}`;
+    if (Number.isFinite(ageValue) && Number.isInteger(ageValue) && ageValue >= 0) {
+      const range = faceRange(ageValue, fee, premium, type);
+      $("#faceHint").textContent = `參考範圍 ${formatAmount(product.currency, range.min)}～${formatAmount(product.currency, range.max)} ${product.currency === "TWD" ? "元" : "美元"}`;
+    } else {
+      $("#faceHint").textContent = "保險年齡有效後才會顯示參考範圍";
+    }
+  }
+  renderSpec(product);
 
   const quote = quoteInvestment(catalog, fundsFile, readAllocFromDom());
+  if (quote.error) {
+    $("#warn").hidden = false;
+    $("#warn").innerHTML = `<b>請先修正輸入</b><ul>${(quote.errors || [quote.error]).map((text) => `<li>${esc(text)}</li>`).join("")}</ul>`;
+    $("#cards").innerHTML = "";
+    $("#why").textContent = "";
+    $("#allocRet").value = "";
+    $("#summaryBar").hidden = true;
+    clearCharts();
+    return;
+  }
   alloc.diaCode = quote.allocated.diaCode;
   alloc.diaWeight = quote.allocated.diaWeight;
   const warns = [...quote.allocated.warns];
-  if (quote.input.age < 0 || quote.input.age > 80) warns.push("保險年齡須為 0～80 歲。");
   let lo = product.premiumMin;
   let hi = product.premiumMax;
   if (quote.input.age < 15) {
@@ -305,9 +328,10 @@ function render() {
     reinvest += back;
   });
   const multiple = alloc.multiple;
-  const ok1 = incomeMonth >= quote.baseline.year1Monthly * multiple;
-  const okA = incomeMonth >= quote.baseline.avgMonthly * multiple;
-  const okM = incomeMonth >= quote.baseline.maxMonthly * multiple;
+  const staysInAccount = low == null ? true : incomeMonth > 0 && incomeMonth < low;
+  const ok1 = staysInAccount && incomeMonth >= quote.baseline.year1Monthly * multiple;
+  const okA = staysInAccount && incomeMonth >= quote.baseline.avgMonthly * multiple;
+  const okM = staysInAccount && incomeMonth >= quote.baseline.maxMonthly * multiple;
   let weighted = 0;
   let allReturn = true;
   funds.forEach((item) => {
@@ -375,7 +399,7 @@ function render() {
   }).join("")}<tr><th>整體（比例加權）</th><th>${weightSum}%</th><th></th><th></th><th>${allReturn ? `${(weighted * 100).toFixed(2)}%` : "缺資料"}</th><th></th><th></th><th></th></tr>`;
 
   const dia = funds.find((item) => fundsByCode.get(item.code)?.discretionary);
-  $("#yt").innerHTML = `<tr><th>第幾年</th><th>保險年齡</th><th>本配置基本保額</th><th>公司試算表平均每月保險成本</th><th>本配置平均每月保險成本</th><th>扣成本那檔平均每月配息</th><th>配息是成本的幾倍</th>${dia ? `<th>${dia.code} 年底金額</th>` : ""}<th>專屬帳戶年底剩下</th><th>這一年從標的扣掉的費用</th><th>本配置年底帳戶總額</th></tr>${quote.sim.years.map((row, index) => {
+  $("#yt").innerHTML = `<tr><th>第幾年</th><th>保險年齡（年度初）</th><th>本配置基本保額</th><th>公司試算表平均每月保險成本</th><th>本配置平均每月保險成本</th><th>扣成本那檔平均每月配息</th><th>配息是成本的幾倍</th>${dia ? `<th>${dia.code} 年底金額</th>` : ""}<th>專屬帳戶年底剩下</th><th>這一年從標的扣掉的費用</th><th>本配置年底帳戶總額</th></tr>${quote.sim.years.map((row, index) => {
     const base = quote.baseline.rows[index] || { cost: 0 };
     const monthlyCost = row.cost / 12;
     const monthlyIncome = row.income / 12;
@@ -384,17 +408,230 @@ function render() {
   }).join("")}`;
 
   let paid = 0;
-  $("#fv").innerHTML = `<tr><th>第幾年</th><th>年齡</th>${funds.map((item) => `<th>${item.code} 年底金額</th>`).join("")}<th>專屬帳戶</th><th>合計</th><th>客戶累積領走的利息</th></tr><tr><td>投保時</td><td>${quote.input.age} 歲</td>${funds.map((item) => `<td>${money(quote.net * item.weight / 100)}</td>`).join("")}<td>0</td><td>${money(quote.net)}</td><td>0</td></tr>${quote.sim.years.map((row) => {
+  $("#fv").innerHTML = `<tr><th>第幾年</th><th>保險年齡（年度初）</th>${funds.map((item) => `<th>${item.code} 年底金額</th>`).join("")}<th>專屬帳戶</th><th>合計</th><th>客戶累積領走的利息</th></tr><tr><td>投保時</td><td>${quote.input.age} 歲</td>${funds.map((item) => `<td>${money(quote.net * item.weight / 100)}</td>`).join("")}<td>0</td><td>${money(quote.net)}</td><td>0</td></tr>${quote.sim.years.map((row) => {
     paid += row.direct + row.remit;
-    return `<tr><td>${row.year}</td><td>${quote.input.age + row.year} 歲</td>${funds.map((item) => `<td>${money(row.values[item.code] || 0)}</td>`).join("")}<td>${money(row.cashEnd)}</td><td>${money(row.account)}</td><td>${money(paid)}</td></tr>`;
+    return `<tr><td>${row.year}</td><td>${row.age} 歲</td>${funds.map((item) => `<td>${money(row.values[item.code] || 0)}</td>`).join("")}<td>${money(row.cashEnd)}</td><td>${money(row.account)}</td><td>${money(paid)}</td></tr>`;
   }).join("")}`;
 
   const dates = funds.map((item) => `${item.code} ${fundsByCode.get(item.code).navDate}`).join("、");
   $("#src").textContent = `淨值與配息：投資型保險專區公開資料，${catalog.fetched} 抓取（${dates}）。年化配息率＝最近一次每單位配息 × 12 ÷ 淨值。可選標的依適用商品篩選。台幣保單裡的美元標的沒有用匯率換算。保險成本：甲型以「基本保額－帳戶價值」計，乙型以基本保額計。${product.monthlyFee ? "真吉富每月管理費 100（申請電子通知免收）。" : "真鑫富沒有每月管理費。"}標 * 的是專區沒有公布成立至今報酬，改用淨值與配息紀錄計算。過去績效不代表未來。`;
+  drawCharts(quote);
+  const bar = $("#summaryBar");
+  bar.hidden = false;
+  bar.innerHTML = `<span>${esc(product.name)} ${type === "A" ? "甲型" : "乙型"}</span><b>${money(quote.net)} ${unit()}</b><span>第1年成本 ${money(quote.baseline.rows[0]?.cost || 0)}</span>`;
 }
 
 function productCodeSafe() {
   return $("#prod").value;
+}
+
+function fitFaceToType() {
+  const product = catalog.products[$("#prod").value];
+  const premium = num("#prem");
+  const ageValue = num("#age");
+  const face = num("#face");
+  if (!(premium > 0) || !Number.isInteger(ageValue) || !Number.isFinite(face)) return;
+  const range = faceRange(ageValue, feeRate(product, premium), premium, type);
+  if (face < range.min || face > range.max) {
+    const next = face > range.max ? range.max : range.min;
+    $("#face").value = next.toLocaleString("en-US");
+  }
+}
+
+function renderSpec(product) {
+  const usd = product.currency === "USD";
+  const feeText = product.feeKind === "flat"
+    ? "保費費用固定 1.5%。"
+    : usd
+      ? "保費費用：未滿 66,600 美元 5%；66,600（含）～未滿 166,600 美元 4%；166,600（含）～未滿 333,300 美元 3%；333,300 美元（含）以上 2%。"
+      : "保費費用：未滿 200 萬 5%；200 萬（含）～未滿 500 萬 4%；500 萬（含）～未滿 1,000 萬 3%；1,000 萬（含）以上 2%。";
+  const project = product.code === "UOU" || product.code === "UOV" || $("#prod").value === "UOU" || $("#prod").value === "UOV"
+    ? "<li>須符合保戶專案資格始得投保，相關作業以專案公告為準。</li>"
+    : "";
+  const monthly = product.monthlyFee
+    ? "<li>每月管理費 100；申請電子服務通知可免收。</li>"
+    : "<li>本商品沒有每月管理費。</li>";
+  $("#specBox").innerHTML = `<b>商品規格提示（投保規則 115/12/11）</b><ul>
+    <li>${feeText}</li>
+    <li>躉繳；投保年齡 0～80 歲。最低保費 ${usd ? "6,000 美元" : "20 萬元"}，15 歲以上最高 ${usd ? "200 萬美元" : "6,000 萬元"}。</li>
+    ${monthly}
+    <li>每一投資標的配置以 1% 為單位，不得低於 5%，合計須為 100%。</li>
+    <li>甲型通算保額係數＝1－（保險費÷基本保額）；乙型係數為 1。</li>
+    ${project}
+  </ul>`;
+}
+
+function themeColor(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function clearCharts() {
+  ["chartAlloc", "chartYear", "chartMonth"].forEach((id) => {
+    const canvas = $(`#${id}`);
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  });
+  $("#allocLegend").innerHTML = "";
+}
+
+function drawCharts(quote) {
+  const ink = themeColor("--ink", "#2b241c");
+  const muted = themeColor("--muted", "#6b5e4e");
+  const colors = ["#0f6e6a", "#1d4ed8", "#b0892e", "#c2410c", "#7c3aed", "#0e7490"];
+  const funds = quote.allocated.items.filter((item) => !item.account && item.weight > 0);
+  const allocCanvas = $("#chartAlloc");
+  const allocCtx = allocCanvas.getContext("2d");
+  allocCtx.clearRect(0, 0, allocCanvas.width, allocCanvas.height);
+  const cx = 150;
+  const cy = 140;
+  const radius = 92;
+  let angle = -Math.PI / 2;
+  funds.forEach((item, index) => {
+    const slice = item.weight / 100 * Math.PI * 2;
+    allocCtx.beginPath();
+    allocCtx.moveTo(cx, cy);
+    allocCtx.fillStyle = colors[index % colors.length];
+    allocCtx.arc(cx, cy, radius, angle, angle + slice);
+    allocCtx.closePath();
+    allocCtx.fill();
+    angle += slice;
+  });
+  allocCtx.beginPath();
+  allocCtx.fillStyle = themeColor("--card", "#fffdf9");
+  allocCtx.arc(cx, cy, 48, 0, Math.PI * 2);
+  allocCtx.fill();
+  $("#allocLegend").innerHTML = funds.map((item, index) => `<span><i class="dot" style="background:${colors[index % colors.length]}"></i>${esc(item.code)} ${item.weight}%</span>`).join("");
+
+  const years = quote.sim.years.slice(0, 40);
+  drawLineChart($("#chartYear"), years.map((row) => row.account), years.map((row) => row.cost), ink, muted, "#0f6e6a", "#c2410c");
+  const months = quote.sim.months;
+  drawLineChart($("#chartMonth"), months.map((row) => (row.twd || 0) + (row.usd || 0)), months.map((row) => row.remit || 0), ink, muted, "#1d4ed8", "#c2410c");
+}
+
+function drawLineChart(canvas, left, right, ink, muted, leftColor, rightColor) {
+  const ctx = canvas.getContext("2d");
+  const width = canvas.width;
+  const height = canvas.height;
+  ctx.clearRect(0, 0, width, height);
+  if (!left.length) return;
+  const pad = { l: 54, r: 54, t: 16, b: 28 };
+  const plotW = width - pad.l - pad.r;
+  const plotH = height - pad.t - pad.b;
+  const leftMax = Math.max(...left, 1);
+  const rightMax = Math.max(...right, 1);
+  const xAt = (index) => pad.l + (left.length === 1 ? plotW / 2 : index / (left.length - 1) * plotW);
+  const yLeft = (value) => pad.t + plotH - value / leftMax * plotH;
+  const yRight = (value) => pad.t + plotH - value / rightMax * plotH;
+  ctx.strokeStyle = muted;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad.l, pad.t);
+  ctx.lineTo(pad.l, pad.t + plotH);
+  ctx.lineTo(pad.l + plotW, pad.t + plotH);
+  ctx.lineTo(pad.l + plotW, pad.t);
+  ctx.stroke();
+  const stroke = (series, yFn, color) => {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    series.forEach((value, index) => {
+      const x = xAt(index);
+      const y = yFn(value);
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  stroke(left, yLeft, leftColor);
+  stroke(right, yRight, rightColor);
+  ctx.fillStyle = ink;
+  ctx.font = "12px sans-serif";
+  ctx.fillText(Math.round(leftMax).toLocaleString("en-US"), 4, pad.t + 10);
+  ctx.fillText("0", 28, pad.t + plotH);
+  ctx.fillText(Math.round(rightMax).toLocaleString("en-US"), width - 50, pad.t + 10);
+}
+
+function downloadSummary() {
+  const canvas = $("#cardCanvas");
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f7f1e8";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#2b241c";
+  ctx.font = "bold 42px sans-serif";
+  ctx.fillText("投資型試算摘要", 64, 90);
+  ctx.font = "24px sans-serif";
+  const lines = [
+    $("#cards").innerText.replace(/\s+/g, " ").slice(0, 180),
+    "配息、撥回與投資報酬率皆不保證。",
+    "試算結果僅供參考，實際以保單條款與公司核保為準。",
+    $("#allocRet").value ? `歷史假設模擬平均報酬率：${$("#allocRet").value}` : "",
+  ];
+  lines.forEach((line, index) => {
+    wrapText(ctx, line, 64, 160 + index * 90, 950, 34);
+  });
+  const link = document.createElement("a");
+  link.download = "投資型試算摘要.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const chars = String(text || "").split("");
+  let line = "";
+  let top = y;
+  chars.forEach((char) => {
+    const next = line + char;
+    if (ctx.measureText(next).width > maxWidth) {
+      ctx.fillText(line, x, top);
+      line = char;
+      top += lineHeight;
+    } else line = next;
+  });
+  if (line) ctx.fillText(line, x, top);
+}
+
+let pickTarget = null;
+
+function openPicker(target) {
+  pickTarget = target;
+  $("#pickFind").value = "";
+  renderPicker();
+  $("#pickDialog").showModal();
+}
+
+function renderPicker() {
+  const product = $("#prod").value;
+  const find = $("#pickFind").value.trim().toLowerCase();
+  const currency = $("#pickCur").value;
+  const sort = $("#pickSort").value;
+  let list = eligible(product).filter((fund) => {
+    if (pickTarget === "dia") return fund.discretionary;
+    return !fund.discretionary;
+  });
+  if (currency) list = list.filter((fund) => fund.currency === currency);
+  if (find) list = list.filter((fund) => `${fund.code} ${fund.name} ${(fund.yield * 100).toFixed(2)}`.toLowerCase().includes(find));
+  list.sort((a, b) => {
+    if (sort === "yield") return b.yield - a.yield || a.code.localeCompare(b.code);
+    if (sort === "name") return a.name.localeCompare(b.name, "zh-Hant");
+    return a.code.localeCompare(b.code);
+  });
+  $("#pickList").innerHTML = list.map((fund) => `<button type="button" data-code="${fund.code}"><b>${esc(fund.code)}</b> ${esc(fund.name)}<small>${CURRENCY_NAME[fund.currency]}・配息 ${(fund.yield * 100).toFixed(2)}%</small></button>`).join("") || "<p>沒有符合的標的</p>";
+}
+
+function applyPick(code) {
+  if (!pickTarget) return;
+  if (pickTarget === "dia") {
+    alloc.diaCode = code;
+    alloc.diaWeight = Math.max(5, alloc.diaWeight || 5);
+  } else if (pickTarget === "main") {
+    alloc.mainCode = code;
+  } else if (pickTarget.startsWith("slot-")) {
+    alloc.slotPick[pickTarget.slice(5)] = code;
+  } else if (pickTarget.startsWith("extra-")) {
+    alloc.extras[Number(pickTarget.slice(6))].code = code;
+  }
+  $("#pickDialog").close();
+  render();
 }
 
 function resetAlloc() {
@@ -407,6 +644,7 @@ function bind() {
     if (!button) return;
     type = button.dataset.typ;
     setSeg("typSeg", "typ", type);
+    fitFaceToType();
     render();
   });
   $("#sexSeg").addEventListener("click", (event) => {
@@ -429,6 +667,8 @@ function bind() {
     if (age != null) {
       $("#age").value = String(age);
       $("#bdayHint").textContent = `${parsed.formatted}・保險年齡 ${age} 歲`;
+    } else if (parsed) {
+      $("#bdayHint").textContent = "生日不可晚於今天，請改填有效生日";
     } else {
       $("#bdayHint").textContent = "格式：61/10/14 或 611014";
     }
@@ -438,7 +678,7 @@ function bind() {
     const parsed = parseBirthday($("#bday").value);
     if (parsed) $("#bday").value = parsed.formatted;
   });
-  ["age", "prem", "face", "ret", "fx", "enotice"].forEach((id) => {
+  ["age", "prem", "face", "ret", "fx", "enotice", "health", "mult", "basis", "incCur", "tgtY"].forEach((id) => {
     $(`#${id}`).addEventListener("change", render);
     $(`#${id}`).addEventListener("input", render);
   });
@@ -497,6 +737,7 @@ function bind() {
         weight = 0;
         alloc.diaCode = "none";
       } else if (weight < 5) weight = 5;
+      else if (weight > 100) weight = 100;
       alloc.diaWeight = weight;
       render();
       return;
@@ -529,6 +770,26 @@ function bind() {
     render();
   });
 }
+
+$("#presentBtn").addEventListener("click", () => {
+  document.body.classList.toggle("present");
+  $("#presentBtn").textContent = document.body.classList.contains("present") ? "結束簡報模式" : "客戶簡報模式";
+});
+$("#printBtn").addEventListener("click", () => window.print());
+$("#pngBtn").addEventListener("click", downloadSummary);
+["pickFind", "pickCur", "pickSort"].forEach((id) => {
+  $(`#${id}`).addEventListener("input", renderPicker);
+  $(`#${id}`).addEventListener("change", renderPicker);
+});
+$("#pickList").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-code]");
+  if (button) applyPick(button.dataset.code);
+});
+$("#alloc").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pick]");
+  if (!button) return;
+  openPicker(button.dataset.pick);
+});
 
 bind();
 watchTables();

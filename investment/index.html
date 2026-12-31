@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/quote.css?v=12">
+  <link rel="stylesheet" href="/css/quote.css?v=13">
   <script src="/js/theme-boot.js"></script>
 </head>
 <body class="invest-page">
@@ -35,6 +35,11 @@
       </header>
       <div class="family-body invest">
         <p class="warn"><b>配息、撥回與投資報酬率皆不保證。</b>投資型保單之配息、撥回與投資報酬率皆不保證，淨值與匯率隨市場波動，試算結果僅供參考，實際以保單條款與公司核保為準。</p>
+        <p class="actions noprint">
+          <button type="button" class="ghost" id="presentBtn">客戶簡報模式</button>
+          <button type="button" class="ghost" id="printBtn">列印／PDF</button>
+          <button type="button" class="gold" id="pngBtn">下載摘要圖</button>
+        </p>
         <p class="error" id="bootError" hidden></p>
 
         <section class="panel">
@@ -66,7 +71,7 @@
             </label>
             <label>保險年齡
               <input id="age" type="text" inputmode="numeric" value="54">
-              <small>改生日會自動算；也可直接填</small>
+              <small>改生日會自動算；也可直接填整數</small>
             </label>
             <label>幣別<input id="curShow" disabled value="台幣"></label>
             <label>躉繳保費（<span class="u">元</span>）
@@ -88,9 +93,9 @@
               <input id="ret" type="text" inputmode="decimal" value="1.50">
               <small>只用來算利益表算法的對照數字，本配置不用這個數</small>
             </label>
-            <label>目前配置預估平均報酬率
+            <label>歷史假設模擬平均報酬率
               <input id="allocRet" disabled value="">
-              <small>把每一年的總報酬平均起來。比例會隨時間改變，所以不用剛投保時的比例。若後期帳戶被扣完，會改以實際領回的配息加期末帳戶換算年化。</small>
+              <small>這是依各標的成立至今報酬做的歷史假設模擬，不是保證報酬，也不是剛投保時的加權年化。</small>
             </label>
             <label id="enoticeBox" class="check" hidden>
               <input type="checkbox" id="enotice" checked>
@@ -98,9 +103,35 @@
             </label>
             <label id="fxBox" hidden>1 美元＝多少台幣
               <input id="fx" type="text" inputmode="decimal" placeholder="請自填">
-              <small>只用來判斷新臺幣 1,000／2,000 元門檻</small>
+              <small>用來判斷新臺幣 1,000／2,000 元門檻，以及美元商品換算台幣免體檢額度。115/10/01～115/12/31 公告美元換算標準為 31。</small>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="health">
+              健康管理保險成本折扣 5%（預設關閉）
             </label>
           </div>
+          <p class="demo" id="healthHint">所附 115/12/11 投保規則未寫健康管理折扣細則。本頁若開啟，次一保單年度起保險成本以 95% 計算，僅供試算，實際以公司規定為準。</p>
+          <div class="spec" id="specBox"></div>
+          <details class="fold noprint" id="advBox">
+            <summary>配置規則進階設定</summary>
+            <div class="two">
+              <label>配息倍數目標（×每月費用）<input id="mult" type="text" inputmode="decimal" value="1.4"></label>
+              <label>每月費用基準
+                <select id="basis">
+                  <option value="avg">有成本年度的月平均</option>
+                  <option value="y1">第 1 年月平均</option>
+                  <option value="max">最高那年的月平均</option>
+                </select>
+              </label>
+              <label id="incCurBox">扣成本配息標的幣別
+                <select id="incCur">
+                  <option value="TWD">台幣優先</option>
+                  <option value="USD">美元</option>
+                </select>
+              </label>
+              <label>想找的年化配息率（%）<input id="tgtY" type="text" inputmode="decimal" value="6"></label>
+            </div>
+          </details>
           <div class="nm" id="nmBox"></div>
           <p class="actions">
             <button type="button" class="gold" id="auto">重新自動配置</button>
@@ -108,15 +139,24 @@
           <p class="error" id="warn" hidden></p>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="resultPanel">
           <header><h2>重點結果</h2><span class="tag">〔非保證〕</span></header>
           <div class="hero" id="cards"></div>
           <p class="demo" id="why"></p>
         </section>
 
         <section class="panel">
+          <header><h2>圖表</h2><span class="tag">〔非保證〕</span></header>
+          <div class="charts">
+            <div class="chart-box"><h3>資產配置</h3><canvas id="chartAlloc" width="640" height="280"></canvas><div class="legend" id="allocLegend"></div></div>
+            <div class="chart-box"><h3>1–40 年帳戶價值</h3><canvas id="chartYear" width="640" height="280"></canvas><p class="demo">帳戶價值用左軸；保險成本金額較小，用右軸。歷史假設模擬，不代表未來。</p></div>
+            <div class="chart-box"><h3>第 1 年專屬帳戶每月變化</h3><canvas id="chartMonth" width="640" height="280"></canvas></div>
+          </div>
+        </section>
+
+        <section class="panel">
           <header><h2>標的配置與扣取順序</h2><span class="tag">〔可調整〕</span></header>
-          <p class="demo">專屬帳戶不能調整配置比例。其餘標的以 1% 為單位，每檔至少 5%，合計要 100%。全委標的現金提解 100% 回補原標的。UOS、UOU 預設 DSE11 與 FBT9 各 5%，其餘放 JFP11。</p>
+          <p class="demo">專屬帳戶不能調整配置比例。其餘標的以 1% 為單位，每檔至少 5%，合計要 100%。可搜尋代碼、名稱、幣別或配息率後更換標的。全委標的現金提解 100% 回補原標的。</p>
           <p class="demo" id="retBox"></p>
           <div class="scroll"><table id="alloc"></table></div>
           <p class="demo" id="sumLine"></p>
@@ -135,7 +175,7 @@
 
         <section class="panel">
           <header><h2>第 1 年每月專屬帳戶變化</h2><span class="tag">〔試算〕</span></header>
-          <p class="demo">順序假設：每月先扣保險成本（和管理費），再入帳配息，25 日檢查是否匯出。</p>
+          <p class="demo">順序假設：每月先扣保險成本（和管理費），再入帳配息，25 日檢查是否匯出。重點結果卡的每月配息用投保當下配置估算；本表第 1 個月配息在扣費與淨值變動之後計算，兩者可以差幾元。</p>
           <div class="scroll"><table id="m12"></table></div>
         </section>
 
@@ -146,6 +186,7 @@
           <h3>每年明細</h3>
           <div class="scroll"><table id="yt"></table></div>
           <h3>各標的每年年底金額</h3>
+          <p class="demo">年齡欄與每年明細相同，都是該保單年度開始時的保險年齡。</p>
           <div class="scroll"><table id="fv"></table></div>
         </section>
 
@@ -160,6 +201,31 @@
       </footer>
     </section>
   </main>
+  <div class="invest-bar noprint" id="summaryBar" hidden></div>
+  <dialog id="pickDialog">
+    <form method="dialog" class="pick-panel">
+      <header><h2>選擇標的</h2><button type="submit" class="ghost">關閉</button></header>
+      <div class="two">
+        <label>搜尋<input id="pickFind" type="search" placeholder="代碼、名稱或配息率"></label>
+        <label>幣別
+          <select id="pickCur">
+            <option value="">全部</option>
+            <option value="TWD">台幣</option>
+            <option value="USD">美元</option>
+          </select>
+        </label>
+        <label>排序
+          <select id="pickSort">
+            <option value="code">代碼</option>
+            <option value="yield">配息率</option>
+            <option value="name">名稱</option>
+          </select>
+        </label>
+      </div>
+      <div class="pick-list" id="pickList"></div>
+    </form>
+  </dialog>
+  <canvas id="cardCanvas" width="1080" height="1350" hidden></canvas>
   <script type="module" src="/js/app-investment.js"></script>
 </body>
 </html>

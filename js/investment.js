@@ -19,6 +19,18 @@ export function roundCost(currency, value) {
   return currency === "TWD" ? roundHalfUp(value) : round2(value);
 }
 
+export function parseLooseNumber(value) {
+  const text = String(value ?? "")
+    .trim()
+    .replace(/[０-９]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .replace(/[，,]/g, "")
+    .replace(/[．]/g, ".");
+  if (text === "") return NaN;
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text)) return NaN;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 export function feeRate(product, premium) {
   if (product.feeKind === "flat") return product.feeRate;
   if (product.feeKind === "tiered-usd") {
@@ -89,7 +101,7 @@ export function parseBirthday(value) {
   } else {
     return null;
   }
-  if (roc <= 0 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   const date = new Date(year, month - 1, day);
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
   return {
@@ -109,8 +121,33 @@ export function insuranceAgeFromBirthday(value, asOf = new Date()) {
   const currentMonth = asOf.getMonth() + 1;
   const currentDay = asOf.getDate();
   if (currentMonth < month || (currentMonth === month && currentDay < day)) full -= 1;
+  if (full < 0) return null;
   const six = new Date(year + full, month - 1 + 6, day);
   return asOf > six ? full + 1 : full;
+}
+
+export function examAmount(type, face, premium) {
+  if (type === "B") return face;
+  return Math.max(face - premium, 0);
+}
+
+export function examItems(age, amountTwd) {
+  const wan = amountTwd / 10000;
+  const band = age <= 40 ? "le40" : age <= 50 ? "a41" : age <= 55 ? "a51" : age <= 60 ? "a56" : age <= 65 ? "a61" : age <= 70 ? "a66" : "gt70";
+  const basic = "普通體檢、尿液常規檢查";
+  const ecg = `${basic}、靜止心電圖`;
+  const full = `${ecg}、胸部 X 光、血液檢查十四項`;
+  const tread = `${full}、運動心電圖（跑步機）`;
+  if (wan > 10000) return tread;
+  if (wan > 2000) return full;
+  if (wan > 1200) return band === "le40" || band === "a41" ? ecg : full;
+  if (wan > 1000) return band === "le40" || band === "a41" || band === "a51" ? ecg : full;
+  if (wan > 600) return band === "le40" || band === "a41" ? ecg : full;
+  if (wan > 400) return band === "le40" ? ecg : full;
+  if (wan > 200) return band === "le40" || band === "a41" || band === "a51" ? ecg : full;
+  if (wan > 150) return band === "le40" || band === "a41" || band === "a51" || band === "a56" ? ecg : full;
+  if (wan > 100) return band === "gt70" ? ecg : basic;
+  return band === "gt70" ? basic : "未達表列加做項目，仍依核保通知";
 }
 
 export function vuRatio(age, type) {
@@ -160,30 +197,28 @@ export function examRow(table, age) {
 export function examCheck({ table, age, type, currency, face, premium, fx }) {
   const row = examRow(table, age);
   const typeB = type === "B";
-  if (age < 15) return { status: "under15", row, limit: null, premiumLimit: null };
-  if (!row) return { status: "out-of-range", row: null, limit: null, premiumLimit: null };
-  if (age >= 71) return { status: "exam-required", row, limit: null, premiumLimit: null };
-  const limitWan = typeB ? row.bFaceWan : row.aFaceWan;
-  const premiumWan = typeB ? row.bPremWan : row.aPremWan;
+  if (!row) return { status: "out-of-range", row: null, limit: null, riskAmount: null };
+  if (typeB && row.bAlwaysExam) {
+    return { status: "exam-required", row, limit: null, riskAmount: null, items: "一律體檢" };
+  }
+  const limitWan = typeB ? row.bLimitWan : row.aLimitWan;
   const limit = limitWan * 10000;
-  const premiumLimit = premiumWan * 10000;
   const usd = currency === "USD";
   if (usd && !(fx > 0)) {
-    return { status: "need-fx", row, limit, premiumLimit, faceTwd: null, premiumTwd: null };
+    return { status: "need-fx", row, limit, riskAmount: null };
   }
   const faceTwd = usd ? face * fx : face;
   const premiumTwd = usd ? premium * fx : premium;
-  const faceOver = faceTwd > limit;
-  const premiumOver = premiumTwd > premiumLimit;
+  const riskAmount = examAmount(type, faceTwd, premiumTwd);
+  const over = riskAmount > limit;
   return {
-    status: faceOver || premiumOver ? "over" : "within",
+    status: over ? "over" : "within",
     row,
     limit,
-    premiumLimit,
+    riskAmount,
     faceTwd,
     premiumTwd,
-    faceOver,
-    premiumOver,
+    items: over ? examItems(age, riskAmount) : null,
   };
 }
 
@@ -211,7 +246,8 @@ export function baseline(catalog, input) {
         face = vuFace(face, account, age, input.type);
       }
       const nar = typeA ? Math.max(face - account, 0) : face;
-      const cost = roundCost(currency, nar * coi[Math.min(age, 110)]);
+      const health = input.healthDiscount && year > 1 ? 0.95 : 1;
+      const cost = roundCost(currency, nar * coi[Math.min(age, 110)] * health);
       const fee = Math.min(input.monthlyFee, Math.max(account - cost, 0));
       yearCost += cost;
       yearFee += fee;
@@ -271,7 +307,8 @@ export function simulate(catalog, fundsByCode, returns, input, items, years) {
         face = vuFace(face, accountValue, age, input.type);
       }
       const nar = typeA ? Math.max(face - accountValue, 0) : face;
-      const cost = roundCost(currency, nar * coi[Math.min(age, 110)]);
+      const health = input.healthDiscount && year > 1 ? 0.95 : 1;
+      const cost = roundCost(currency, nar * coi[Math.min(age, 110)] * health);
       row.cost += cost;
       row.fee += input.monthlyFee;
       let need = cost + input.monthlyFee;
@@ -439,6 +476,10 @@ export function autoAlloc(catalog, funds, returns, input, state) {
     diaCode = "none";
     diaWeight = 0;
   }
+  if (diaWeight > 100) {
+    warns.push("全委配置不可超過 100%，已改為 100%。");
+    diaWeight = 100;
+  }
   const diaOn = diaCode !== "none" && diaWeight > 0;
   if (diaOn) {
     items.push({ code: diaCode, weight: diaWeight, order: order++, reinvest: 100, discretionary: true });
@@ -551,18 +592,53 @@ export function autoAlloc(catalog, funds, returns, input, state) {
     }
   }
   const mainItem = items.find((item) => item.code === mainCode && item.extra == null && !item.discretionary && !item.account && item.slot == null);
+  let nextItems = items;
   if (mainItem) {
-    const next = items.filter((item) => item !== mainItem);
-    next.push(mainItem);
-    next.forEach((item, index) => {
-      item.order = index + 1;
-    });
-    return { items: next, why, warns, incomeCode, diaCode, diaWeight, baseline: base };
+    nextItems = items.filter((item) => item !== mainItem);
+    nextItems.push(mainItem);
   }
-  items.forEach((item, index) => {
+  nextItems.forEach((item, index) => {
     item.order = index + 1;
   });
-  return { items, why, warns, incomeCode, diaCode, diaWeight, baseline: base };
+  const fundsOnly = nextItems.filter((item) => !item.account);
+  const negative = fundsOnly.filter((item) => item.weight < 0);
+  const over = fundsOnly.reduce((sum, item) => sum + item.weight, 0);
+  if (negative.length || over !== 100) {
+    warns.push(negative.length
+      ? `配置不可出現負比例（${negative.map((item) => `${item.code} ${item.weight}%`).join("、")}）。請把全委或其他標的降到合計不超過 100%，且每檔至少 5%。`
+      : `配置合計 ${over}%，須為 100%。`);
+  }
+  if (diaWeight > 100) {
+    warns.push("全委配置不可超過 100%。");
+  }
+  return { items: nextItems, why, warns, incomeCode, diaCode, diaWeight, baseline: base, invalidWeights: negative.length > 0 || over !== 100 };
+}
+
+export function validateInputs(product, raw) {
+  const errors = [];
+  const premium = parseLooseNumber(raw.premium);
+  const face = parseLooseNumber(raw.face);
+  const ageRaw = parseLooseNumber(raw.age);
+  const assumed = parseLooseNumber(raw.assumedReturn);
+  const fx = raw.fx === "" || raw.fx == null ? 0 : parseLooseNumber(raw.fx);
+  if (!Number.isFinite(premium)) errors.push("請輸入有效的躉繳保費。");
+  else if (!(premium > 0)) errors.push("躉繳保費須大於 0。");
+  if (!Number.isFinite(face)) errors.push("請輸入有效的基本保額。");
+  else if (!(face > 0)) errors.push("基本保額須大於 0。");
+  if (!Number.isFinite(ageRaw)) errors.push("請輸入有效的保險年齡。");
+  else if (!Number.isInteger(ageRaw)) errors.push("保險年齡須為整數。");
+  else if (ageRaw < 0 || ageRaw > 80) errors.push("保險年齡須為 0～80 歲。");
+  if (!Number.isFinite(assumed)) errors.push("請輸入有效的假設投資報酬率。");
+  if (product.currency === "USD" && raw.fx !== "" && raw.fx != null && !Number.isFinite(fx)) errors.push("請輸入有效的美元匯率。");
+  return {
+    ok: errors.length === 0,
+    errors,
+    premium,
+    face,
+    age: ageRaw,
+    assumedReturn: assumed,
+    fx: Number.isFinite(fx) ? fx : 0,
+  };
 }
 
 export function formatAmount(currency, value) {
@@ -574,11 +650,13 @@ export function formatAmount(currency, value) {
 export function quoteInvestment(catalog, fundsFile, raw) {
   const product = catalog.products[raw.product];
   if (!product) return { error: "請選擇商品" };
-  const premium = Number(raw.premium);
-  const face = Number(raw.face);
-  const age = Math.floor(Number(raw.age));
-  const assumedReturn = Number(raw.assumedReturn);
-  const fx = Number(raw.fx) || 0;
+  const checked = validateInputs(product, raw);
+  if (!checked.ok) return { error: checked.errors.join(" "), errors: checked.errors };
+  const premium = checked.premium;
+  const face = checked.face;
+  const age = checked.age;
+  const assumedReturn = checked.assumedReturn;
+  const fx = checked.fx;
   const fee = feeRate(product, premium);
   const monthlyFee = product.monthlyFee && !raw.eNotice ? product.monthlyFee : 0;
   const input = {
@@ -594,6 +672,7 @@ export function quoteInvestment(catalog, fundsFile, raw) {
     monthlyFee,
     fx,
     vu15: Boolean(raw.vu15),
+    healthDiscount: Boolean(raw.healthDiscount),
     incomeCode: null,
   };
   const funds = fundsFile.funds;
@@ -602,7 +681,11 @@ export function quoteInvestment(catalog, fundsFile, raw) {
   const allocated = autoAlloc(catalog, funds, returns, input, state);
   input.incomeCode = allocated.incomeCode;
   const years = Math.max(allocated.baseline.costYears, 20, Math.min(111 - age, 40));
-  const sim = simulate(catalog, Object.fromEntries(funds.map((fund) => [fund.code, fund])), returns, input, allocated.items, years);
+  const badWeights = allocated.items.some((item) => !item.account && (!(item.weight >= 5) || item.weight < 0));
+  const weightSum = allocated.items.filter((item) => !item.account).reduce((sum, item) => sum + item.weight, 0);
+  const sim = badWeights || weightSum !== 100
+    ? { months: [], years: [] }
+    : simulate(catalog, Object.fromEntries(funds.map((fund) => [fund.code, fund])), returns, input, allocated.items, years);
   const exam = examCheck({
     table: catalog.examTable,
     age,

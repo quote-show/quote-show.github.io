@@ -231,6 +231,7 @@ button.entry[aria-pressed="true"] { border-color: var(--gold); background: #f3e6
 .grid { display: grid; gap: 8px; }
 
 label { display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 4px; }
+.invest [hidden] { display: none !important; }
 
 input, select, textarea {
   width: 100%;
@@ -684,4 +685,69 @@ html[data-theme="dark"] .invest .pill.out { background: #3a2424; color: var(--up
   body.invest-page .top,
   body.invest-page .sheet { width: calc(100% - 12px); }
   .invest .hero b { font-size: 1.1rem; }
+}
+
+.invest .spec {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.invest .spec ul { margin: 6px 0 0; padding-left: 1.2rem; color: var(--muted); font-size: 0.88rem; }
+.invest .fold { margin: 10px 0; }
+.invest .charts { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.invest .chart-box { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: var(--card); }
+.invest .chart-box canvas { width: 100%; height: auto; display: block; }
+.invest .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.82rem; color: var(--muted); }
+.invest .legend .dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 4px; }
+.invest .scroll td:nth-child(2),
+.invest .scroll th:nth-child(2) {
+  position: sticky;
+  left: 4.2em;
+  z-index: 1;
+  background: var(--card);
+}
+.invest-bar {
+  position: sticky;
+  bottom: 0;
+  display: none;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  z-index: 5;
+}
+#pickDialog { width: min(720px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); }
+.pick-panel header { display: flex; justify-content: space-between; align-items: center; }
+.pick-list { max-height: 50vh; overflow: auto; display: grid; gap: 6px; margin-top: 8px; }
+.pick-list button { text-align: left; min-height: 44px; }
+body.present .invest { font-size: 1.12rem; }
+body.present .invest .fold,
+body.present #healthHint { display: none; }
+@media (max-width: 680px) {
+  .invest-bar:not([hidden]) { display: flex; }
+  body.invest-page { padding-bottom: 64px; }
+}
+@media print {
+  html, body, .family-card, .invest, .panel, .chart-box, .spec {
+    background: #fff !important;
+    color: #222 !important;
+  }
+  .noprint, .top, .invest-bar, #pickDialog, .theme-toggle { display: none !important; }
+  body.invest-page .sheet { width: 100%; }
+  .invest .scroll { overflow: visible; max-height: none; }
+  .invest .scroll table { width: 100%; font-size: 9px; }
+  .invest .scroll th, .invest .scroll td,
+  html[data-theme="dark"] .invest .scroll th,
+  html[data-theme="dark"] .invest .scroll td,
+  html[data-theme="dark"] .invest .scroll th:first-child,
+  html[data-theme="dark"] .invest .scroll td:first-child {
+    white-space: normal;
+    background: #fff !important;
+    color: #222 !important;
+  }
+  .family-card { overflow: visible; }
 }
